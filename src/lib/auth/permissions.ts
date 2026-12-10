@@ -37,3 +37,27 @@ export const ROLE_LABELS: Record<User["role"], string> = {
   MANAGER: "Manager",
   REP: "Counsellor",
 };
+
+export type Action = "lead.create" | "lead.edit" | "lead.assign" | "lead.delete" | "lead.import" | "lead.export" | "view.share";
+
+/** What each role may do. Data scope still applies on top (see ScopedRepository). */
+const ALLOWED: Record<Action, User["role"][]> = {
+  "lead.create": ["ADMIN", "MANAGER", "REP"],
+  "lead.edit": ["ADMIN", "MANAGER", "REP"],
+  "lead.assign": ["ADMIN", "MANAGER"],
+  "lead.delete": ["ADMIN", "MANAGER"],
+  "lead.import": ["ADMIN", "MANAGER"],
+  "lead.export": ["ADMIN", "MANAGER", "REP"],
+  "view.share": ["ADMIN", "MANAGER"],
+};
+
+export function can(viewer: User, action: Action): boolean {
+  return ALLOWED[action].includes(viewer.role);
+}
+
+/** Active users the viewer may give leads to (empty if they can't assign). */
+export function assignableUsers(viewer: User, users: User[]): User[] {
+  if (!can(viewer, "lead.assign")) return [];
+  const scope = ownerScope(viewer, users);
+  return users.filter((u) => u.active && inScope(scope, u.id)).sort((a, b) => a.name.localeCompare(b.name));
+}

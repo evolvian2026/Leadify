@@ -1,11 +1,18 @@
-import { inScope, ownerScope, type OwnerScope } from "../auth/permissions";
-import type { Task, User } from "../types";
-import type { LeadQuery, Repository } from "./repository";
+import { can, inScope, ownerScope, type Action, type OwnerScope } from "../auth/permissions";
+import type { LeadInputRaw, Task, User } from "../types";
+import {
+  PermissionError,
+  type BulkLeadPatch,
+  type DuplicateMatch,
+  type LeadQuery,
+  type Repository,
+  type SavedViewInput,
+} from "./repository";
 
 /**
- * Wraps a Repository and applies the viewer's role rules to every read, so
- * screens can never receive data the user isn't allowed to see. The AWS API
- * will enforce the same rules on the server.
+ * Wraps a Repository and applies the viewer's role rules to every read and
+ * write, so screens can never see or change data the user isn't allowed to.
+ * The AWS API will enforce the same rules on the server.
  */
 export class ScopedRepository implements Repository {
   private scopePromise: Promise<OwnerScope> | null = null;
@@ -15,17 +22,40 @@ export class ScopedRepository implements Repository {
     readonly viewer: User,
   ) {}
 
+  private get actor() {
+    return { userId: this.viewer.id };
+  }
+
   private scope(): Promise<OwnerScope> {
     this.scopePromise ??= this.inner.listUsers().then((users) => ownerScope(this.viewer, users));
     return this.scopePromise;
   }
 
-  private async visibleLeadIds(): Promise<Set<string> | "ALL"> {
-    const scope = await this.scope();
-    if (scope === "ALL") return "ALL";
-    const { rows } = await this.inner.listLeads({ ownerIds: [...scope], pageSize: Number.MAX_SAFE_INTEGER });
-    return new Set(rows.map((l) => l.id));
+  private require(action: Action, message: string) {
+    if (!can(this.viewer, action)) throw new PermissionError(message);
   }
+
+  private async requireLeads(ids: string[]) {
+    const scope = await this.scope();
+    for (const id of ids) {
+      const lead = await this.inner.getLead(id);
+      if (!lead || !inScope(scope, lead.ownerId)) throw new PermissionError("You can only change leads you can see");
+    }
+  }
+
+  /** Counsellors always own what they create; managers may only assign within their team. */
+  private async resolveOwner(ownerId: string | null | undefined, fallback: string | null): Promise<string | null> {
+    if (!can(this.viewer, "lead.assign")) return this.viewer.id;
+    const owner = ownerId === undefined ? fallback : ownerId;
+    if (!inScope(await this.scope(), owner)) throw new PermissionError("You can only assign leads within your team");
+    return owner;
+  }
+
+  subscribe(listener: () => void) {
+    return this.inner.subscribe(listener);
+  }
+
+  // --- Reads -----------------------------------------------------------------
 
   listUsers() {
     return this.inner.listUsers();
@@ -74,12 +104,92 @@ export class ScopedRepository implements Repository {
 
   async counts() {
     const all = await this.inner.counts();
-    const visible = await this.visibleLeadIds();
-    if (visible === "ALL") return all;
-    const [tasks, opportunities] = await Promise.all([this.listTasks(), this.listOpportunities()]);
+    const scope = await this.scope();
+    if (scope === "ALL") return all;
+    const { rows } = await this.listLeads({ pageSize: Number.MAX_SAFE_INTEGER });
+    const [tasks, opportunities, views] = await Promise.all([this.listTasks(), this.listOpportunities(), this.listSavedViews()]);
     let activities = 0;
-    for (const id of visible) activities += (await this.inner.listActivities(id)).length;
-    return { ...all, leads: visible.size, tasks: tasks.length, opportunities: opportunities.length, activities };
+    for (const l of rows) activities += (await this.inner.listActivities(l.id)).length;
+    return { ...all, leads: rows.length, tasks: tasks.length, opportunities: opportunities.length, activities, savedViews: views.length };
+  }
+
+  /** Matches outside the viewer's scope are reported without revealing who they are. */
+  async findDuplicates(input: { email?: string | null; phone?: string | null }, excludeId?: string): Promise<DuplicateMatch[]> {
+    const scope = await this.scope();
+    return (await this.inner.findDuplicates(input, excludeId)).map((m) =>
+      inScope(scope, m.ownerId) ? m : { ...m, leadId: null, name: "Another student", ownerId: null },
+    );
+  }
+
+  // --- Lead writes -------------------------------------------------------------
+
+  async createLead(input: LeadInputRaw) {
+    this.require("lead.create", "You can't create leads");
+    const ownerId = await this.resolveOwner(input.ownerId, null);
+    return this.inner.createLead({ ...input, ownerId }, this.actor);
+  }
+
+  async updateLead(id: string, patch: Partial<LeadInputRaw>) {
+    this.require("lead.edit", "You can't edit leads");
+    await this.requireLeads([id]);
+    const lead = (await this.inner.getLead(id))!;
+    const next = { ...patch };
+    if (patch.ownerId !== undefined && patch.ownerId !== lead.ownerId) {
+      this.require("lead.assign", "Only managers and admins can reassign leads");
+      next.ownerId = await this.resolveOwner(patch.ownerId, lead.ownerId);
+    }
+    return this.inner.updateLead(id, next, this.actor);
+  }
+
+  async bulkUpdateLeads(ids: string[], patch: BulkLeadPatch) {
+    this.require("lead.edit", "You can't edit leads");
+    await this.requireLeads(ids);
+    const next = { ...patch };
+    if (patch.ownerId !== undefined) {
+      this.require("lead.assign", "Only managers and admins can reassign leads");
+      next.ownerId = await this.resolveOwner(patch.ownerId, null);
+    }
+    return this.inner.bulkUpdateLeads(ids, next, this.actor);
+  }
+
+  async deleteLeads(ids: string[]) {
+    this.require("lead.delete", "Only managers and admins can delete leads");
+    await this.requireLeads(ids);
+    return this.inner.deleteLeads(ids, this.actor);
+  }
+
+  async importLeads(inputs: LeadInputRaw[]) {
+    this.require("lead.import", "Only managers and admins can import leads");
+    const scoped = [];
+    for (const i of inputs) scoped.push({ ...i, ownerId: await this.resolveOwner(i.ownerId, null) });
+    return this.inner.importLeads(scoped, this.actor);
+  }
+
+  // --- Saved views -------------------------------------------------------------
+
+  /** Own views, plus views shared with the viewer's team (admins see all shared views). */
+  async listSavedViews() {
+    return (await this.inner.listSavedViews()).filter(
+      (v) =>
+        v.ownerId === this.viewer.id ||
+        (v.sharedWithTeam && (this.viewer.role === "ADMIN" || (v.teamId !== null && v.teamId === this.viewer.teamId))),
+    );
+  }
+
+  async saveView(input: SavedViewInput) {
+    if (input.sharedWithTeam) this.require("view.share", "Only managers and admins can share views");
+    if (input.id) {
+      const existing = (await this.inner.listSavedViews()).find((v) => v.id === input.id);
+      if (!existing || existing.ownerId !== this.viewer.id) throw new PermissionError("You can only change your own views");
+    }
+    return this.inner.saveView(input, this.actor);
+  }
+
+  async deleteView(id: string) {
+    const existing = (await this.inner.listSavedViews()).find((v) => v.id === id);
+    if (!existing) return;
+    if (existing.ownerId !== this.viewer.id) throw new PermissionError("You can only delete your own views");
+    return this.inner.deleteView(id, this.actor);
   }
 }
 

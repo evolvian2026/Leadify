@@ -273,5 +273,6 @@ export function generateDataset(opts: SeedOptions = {}): Dataset {
     tasks,
     opportunityStages: OPPORTUNITY_STAGES,
     opportunities,
+    savedViews: [],
   };
 }

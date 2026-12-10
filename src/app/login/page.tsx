@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { useSession } from "@/components/session-provider";
@@ -9,7 +9,6 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
-import { getRepository } from "@/lib/data";
 import type { Role } from "@/lib/types";
 
 const ROLE_ORDER: Role[] = ["ADMIN", "MANAGER", "REP"];
@@ -24,7 +23,8 @@ function safeNext(next: string | null): string {
 }
 
 function LoginScreen() {
-  const { status, users, signIn } = useSession();
+  const session = useSession();
+  const { status, users, signIn } = session;
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
@@ -33,12 +33,7 @@ function LoginScreen() {
     if (status === "signedIn" && !params.has("switch")) router.replace(next);
   }, [status, router, next, params]);
 
-  const [teams, setTeams] = useState<Record<string, string>>({});
-  useEffect(() => {
-    getRepository()
-      .listTeams()
-      .then((t) => setTeams(Object.fromEntries(t.map((x) => [x.id, x.name]))));
-  }, []);
+  const teamName = Object.fromEntries(session.teams.map((t) => [t.id, t.name]));
 
   return (
     <div className="flex min-h-screen items-start justify-center px-4 py-12 sm:items-center">
@@ -84,7 +79,7 @@ function LoginScreen() {
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">{u.name}</span>
                           <span className="block truncate text-xs text-zinc-500">
-                            {u.teamId ? teams[u.teamId] : "All teams"}
+                            {u.teamId ? teamName[u.teamId] : "All teams"}
                           </span>
                         </span>
                         {u.active ? (

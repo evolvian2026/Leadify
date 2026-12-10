@@ -39,3 +39,22 @@ export function greeting(now = new Date()): string {
   const h = now.getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
+
+/** "just now", "5 min ago", "3 hours ago", "2 days ago", or a date. */
+export function timeAgo(iso: string, now = new Date()): string {
+  const s = Math.round((now.getTime() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 30 * 86_400) return `${Math.floor(s / 86_400)} d ago`;
+  return formatDate(iso);
+}
+
+/** JSON with sorted keys and undefined dropped, for comparing plain objects. */
+export function stableJson(v: unknown): string {
+  return JSON.stringify(v, (_k, val) =>
+    val && typeof val === "object" && !Array.isArray(val)
+      ? Object.fromEntries(Object.entries(val).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.localeCompare(b)))
+      : val,
+  );
+}

@@ -150,6 +150,72 @@ export const Opportunity = z.object({
 });
 export type Opportunity = z.infer<typeof Opportunity>;
 
+/** Fields a user can set when creating or editing a lead. */
+export const LeadInput = z
+  .object({
+    firstName: z.string().trim().min(1, "First name is required").max(80),
+    lastName: z.string().trim().max(80).default(""),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(160)
+      .pipe(z.union([z.literal(""), z.string().email("Enter a valid email")]))
+      .transform((v) => v || null)
+      .nullable()
+      .default(null),
+    phone: z
+      .string()
+      .trim()
+      .max(30)
+      .refine((v) => v === "" || /^\+?[0-9 ()-]{7,20}$/.test(v), "Enter a valid phone number")
+      .transform((v) => v || null)
+      .nullable()
+      .default(null),
+    city: z.string().trim().max(80).default(""),
+    state: z.string().trim().max(80).default(""),
+    qualification: Qualification.default("Class 12"),
+    programId: z.string().nullable().default(null),
+    intake: z.string().trim().max(20).default(""),
+    source: LeadSource.default("Website"),
+    stageId: z.string().default("stg_new"),
+    ownerId: z.string().nullable().default(null),
+  })
+  .refine((l) => l.email || l.phone, { message: "Add an email or a phone number", path: ["email"] });
+export type LeadInput = z.infer<typeof LeadInput>;
+export type LeadInputRaw = z.input<typeof LeadInput>;
+
+/** Filters a lead list can be narrowed by; stored in saved views. */
+export const LeadFilters = z.object({
+  search: z.string().optional(),
+  ownerIds: z.array(z.string().nullable()).optional(),
+  stageIds: z.array(z.string()).optional(),
+  sources: z.array(z.string()).optional(),
+  programIds: z.array(z.string()).optional(),
+  intakes: z.array(z.string()).optional(),
+  qualifications: z.array(z.string()).optional(),
+  /** Created within the last N days (relative, so saved views stay current). */
+  createdWithinDays: z.number().int().positive().optional(),
+  minQuality: z.number().int().min(0).max(100).optional(),
+});
+export type LeadFilters = z.infer<typeof LeadFilters>;
+
+export const SavedView = z.object({
+  id: z.string(),
+  ownerId: z.string(),
+  name: z.string().trim().min(1).max(60),
+  filters: LeadFilters,
+  columns: z.array(z.string()),
+  sortBy: z.string(),
+  sortDir: z.enum(["asc", "desc"]),
+  /** Visible to everyone in the owner's team. */
+  sharedWithTeam: z.boolean(),
+  teamId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type SavedView = z.infer<typeof SavedView>;
+
 export const Dataset = z.object({
   users: z.array(User),
   teams: z.array(Team),
@@ -160,5 +226,6 @@ export const Dataset = z.object({
   tasks: z.array(Task),
   opportunityStages: z.array(OpportunityStage),
   opportunities: z.array(Opportunity),
+  savedViews: z.array(SavedView),
 });
 export type Dataset = z.infer<typeof Dataset>;

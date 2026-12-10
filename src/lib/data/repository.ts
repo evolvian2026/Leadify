@@ -1,19 +1,78 @@
-import type { Activity, Dataset, Lead, Opportunity, Program, Stage, Task, Team, User, OpportunityStage } from "../types";
+import type {
+  Activity,
+  Dataset,
+  Lead,
+  LeadFilters,
+  LeadInputRaw,
+  Opportunity,
+  OpportunityStage,
+  Program,
+  SavedView,
+  Stage,
+  Task,
+  Team,
+  User,
+} from "../types";
 
 export interface Page<T> {
   rows: T[];
   total: number;
 }
 
-export interface LeadQuery {
-  search?: string;
-  ownerIds?: (string | null)[];
-  stageIds?: string[];
-  sources?: string[];
+export type SortDir = "asc" | "desc";
+
+export interface LeadQuery extends LeadFilters {
   sortBy?: keyof Lead;
-  sortDir?: "asc" | "desc";
+  sortDir?: SortDir;
   page?: number; // 1-based
   pageSize?: number;
+}
+
+/** Fields that can be changed on many leads at once. */
+export interface BulkLeadPatch {
+  stageId?: string;
+  ownerId?: string | null;
+}
+
+/** An existing lead that shares an email or phone with the one being entered. */
+export interface DuplicateMatch {
+  /** Null when the match belongs to someone the user can't see. */
+  leadId: string | null;
+  name: string;
+  ownerId: string | null;
+  matchedOn: ("email" | "phone")[];
+}
+
+export interface SavedViewInput {
+  id?: string;
+  name: string;
+  filters: LeadFilters;
+  columns: string[];
+  sortBy: string;
+  sortDir: SortDir;
+  sharedWithTeam: boolean;
+}
+
+/**
+ * Who is making a change; recorded on activities. Optional on the interface
+ * because ScopedRepository always supplies its own viewer.
+ */
+export interface Actor {
+  userId: string;
+}
+
+export class PermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PermissionError";
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotFoundError";
+  }
 }
 
 /**
@@ -22,6 +81,7 @@ export interface LeadQuery {
  * call the AWS backend with the same contract.
  */
 export interface Repository {
+  // Reads
   listUsers(): Promise<User[]>;
   listTeams(): Promise<Team[]>;
   listStages(): Promise<Stage[]>;
@@ -32,6 +92,23 @@ export interface Repository {
   listActivities(leadId: string): Promise<Activity[]>;
   listTasks(filter?: { assigneeId?: string; leadId?: string; status?: Task["status"] }): Promise<Task[]>;
   listOpportunities(filter?: { ownerId?: string; leadId?: string }): Promise<Opportunity[]>;
-  /** Totals per entity; used by the setup check page and tests. */
+  /** Totals per entity; used by tests and diagnostics. */
   counts(): Promise<Record<keyof Dataset, number>>;
+  findDuplicates(input: { email?: string | null; phone?: string | null }, excludeId?: string): Promise<DuplicateMatch[]>;
+
+  // Lead writes
+  createLead(input: LeadInputRaw, actor?: Actor): Promise<Lead>;
+  updateLead(id: string, patch: Partial<LeadInputRaw>, actor?: Actor): Promise<Lead>;
+  bulkUpdateLeads(ids: string[], patch: BulkLeadPatch, actor?: Actor): Promise<number>;
+  deleteLeads(ids: string[], actor?: Actor): Promise<number>;
+  /** Creates many leads in one change (CSV import). Inputs must already be valid. */
+  importLeads(inputs: LeadInputRaw[], actor?: Actor): Promise<Lead[]>;
+
+  // Saved views
+  listSavedViews(): Promise<SavedView[]>;
+  saveView(input: SavedViewInput, actor?: Actor): Promise<SavedView>;
+  deleteView(id: string, actor?: Actor): Promise<void>;
+
+  /** Called after every change; returns an unsubscribe function. */
+  subscribe(listener: () => void): () => void;
 }

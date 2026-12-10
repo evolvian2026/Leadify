@@ -17,7 +17,7 @@ const REFRESH_MS = 60_000;
  * today; managers and admins see those across the leads they can see.
  */
 export function Notifications() {
-  const { repo, user } = useSignedIn();
+  const { repo, user, version } = useSignedIn();
   const [items, setItems] = useState<{ task: Task; lead: Lead | null }[]>([]);
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function Notifications() {
       cancelled = true;
       clearInterval(t);
     };
-  }, [repo, user]);
+  }, [repo, user, version]);
 
   const now = new Date();
   const overdue = items.filter((i) => new Date(i.task.dueAt) < now).length;

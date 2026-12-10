@@ -1,30 +1,90 @@
 import { generateDataset } from "../seed";
 import { MemoryRepository } from "./memory-repository";
 import type { Repository } from "./repository";
+import { DATA_VERSION, IndexedDbStore, MemoryStore, readStored, type DatasetStore } from "./store";
 
-export type { Repository, LeadQuery, Page } from "./repository";
+export type { Repository, LeadQuery, Page, DuplicateMatch, BulkLeadPatch, SavedViewInput } from "./repository";
+export { PermissionError, NotFoundError } from "./repository";
 export { ScopedRepository } from "./scoped-repository";
 
-let repo: Repository | null = null;
-
 /**
- * The reference time the sample data was generated for: the start of the
- * current hour, so due dates and "overdue" stay realistic whatever day the
- * demo is opened. The seed is fixed, so the people and records are the same.
+ * The reference time new sample data is generated for: the start of the
+ * current hour, so due dates and "overdue" look realistic. The seed is fixed,
+ * so the people and records are the same each time.
  */
-export const dataNow = (() => {
+function sampleNow() {
   const d = new Date();
   d.setMinutes(0, 0, 0);
   return d;
-})();
+}
+
+/** Changes made in the same tick are saved once; pending saves are also flushed when the page is hidden. */
+const SAVE_DELAY_MS = 0;
+
+function createStore(): DatasetStore {
+  return typeof indexedDB === "undefined" ? new MemoryStore() : new IndexedDbStore();
+}
 
 /**
- * The unscoped data repository. For the GitHub Pages build this is the
- * generated sample dataset held in the browser; persistence of edits
- * (IndexedDB) arrives in M2, and an HTTP adapter for AWS later.
- * Screens should use the scoped repository from the session instead.
+ * Loads saved data from the store, or generates sample data, and saves every
+ * change back (debounced). Exported for tests.
  */
-export function getRepository(): Repository {
-  repo ??= new MemoryRepository(generateDataset({ now: dataNow }));
+export async function openRepository(store: DatasetStore): Promise<MemoryRepository> {
+  let data = null;
+  try {
+    data = readStored(await store.load());
+  } catch (e) {
+    console.warn("Couldn't read saved data; starting from sample data", e);
+  }
+  const fresh = !data;
+  data ??= generateDataset({ now: sampleNow() });
+  const repo = new MemoryRepository(data);
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let saving: Promise<void> = Promise.resolve();
+  const save = () => {
+    timer = null;
+    // Chain saves so an older snapshot can never finish after a newer one.
+    saving = saving.then(() =>
+      store.save({ version: DATA_VERSION, savedAt: new Date().toISOString(), data: repo.snapshot() }).catch((e) => {
+        console.warn("Couldn't save data in this browser", e);
+      }),
+    );
+    return saving;
+  };
+  repo.subscribe(() => {
+    if (!timer) timer = setTimeout(save, SAVE_DELAY_MS);
+  });
+  if (typeof window !== "undefined") {
+    const flush = () => {
+      if (timer) {
+        clearTimeout(timer);
+        save();
+      }
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
+  }
+  if (fresh) await save();
   return repo;
+}
+
+let store: DatasetStore | null = null;
+let loading: Promise<Repository> | null = null;
+
+/**
+ * The unscoped data repository for this browser. Screens should use the
+ * scoped repository from the session instead.
+ */
+export function loadRepository(): Promise<Repository> {
+  store ??= createStore();
+  loading ??= openRepository(store);
+  return loading;
+}
+
+/** Deletes this browser's saved data and regenerates the sample data. */
+export async function resetDemoData(): Promise<void> {
+  store ??= createStore();
+  await store.clear();
+  loading = null;
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { LeadFormProvider } from "@/components/leads/lead-form";
 import { useSession } from "@/components/session-provider";
 import { MobileSidebar, Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -25,13 +26,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <MobileSidebar open={navOpen} onClose={() => setNavOpen(false)} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar onOpenNav={() => setNavOpen(true)} />
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+    <LeadFormProvider>
+      <div className="flex min-h-screen">
+        <Sidebar />
+        <MobileSidebar open={navOpen} onClose={() => setNavOpen(false)} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar onOpenNav={() => setNavOpen(true)} />
+          <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+        </div>
       </div>
-    </div>
+    </LeadFormProvider>
   );
 }

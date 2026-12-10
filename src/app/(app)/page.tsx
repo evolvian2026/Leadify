@@ -13,7 +13,7 @@ import { formatDate, formatNumber, greeting, startOfDay } from "@/lib/utils";
 const DAY_MS = 86_400_000;
 
 export default function HomePage() {
-  const { user, repo } = useSignedIn();
+  const { user, repo, version } = useSignedIn();
 
   const data = useAsync(async () => {
     const [leads, stages, tasks, opps, oppStages, teams] = await Promise.all([
@@ -44,7 +44,7 @@ export default function HomePage() {
       recent: leads.rows.slice(0, 6).map((l) => ({ ...l, stageName: stageName[l.stageId] })),
       teamName: teams.find((t) => t.id === user.teamId)?.name,
     };
-  }, [repo, user]);
+  }, [repo, user, version]);
 
   const scopeText =
     user.role === "ADMIN" ? "All teams" : user.role === "MANAGER" ? `${data?.teamName ?? "Your team"} and unassigned leads` : "Your leads";

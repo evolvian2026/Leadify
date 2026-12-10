@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { getRepository, ScopedRepository } from "@/lib/data";
-import type { User } from "@/lib/types";
+import { loadRepository, ScopedRepository, type Repository } from "@/lib/data";
+import type { Team, User } from "@/lib/types";
 
 const KEY = "leadify.session.userId";
 
@@ -12,8 +12,11 @@ type Session =
   | { status: "signedIn"; user: User; repo: ScopedRepository };
 
 type SessionContext = Session & {
-  /** All users, for the demo sign-in screen and for showing owner names. */
+  /** All users and teams, for the demo sign-in screen and for showing names. */
   users: User[];
+  teams: Team[];
+  /** Increases after every data change; add it to effect dependencies to refresh. */
+  version: number;
   signIn: (userId: string) => void;
   signOut: () => void;
 };
@@ -26,23 +29,33 @@ const Ctx = createContext<SessionContext | null>(null);
  * authentication when the backend moves to AWS.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
+  const [base, setBase] = useState<Repository | null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    getRepository()
-      .listUsers()
-      .then((list) => {
-        setUsers(list);
-        const saved = localStorage.getItem(KEY);
-        setUserId(list.some((u) => u.id === saved && u.active) ? saved : null);
-      });
+    let cancelled = false;
+    loadRepository().then(async (repo) => {
+      const [u, t] = await Promise.all([repo.listUsers(), repo.listTeams()]);
+      if (cancelled) return;
+      setBase(repo);
+      setUsers(u);
+      setTeams(t);
+      const saved = localStorage.getItem(KEY);
+      setUserId(u.some((x) => x.id === saved && x.active) ? saved : null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  useEffect(() => base?.subscribe(() => setVersion((v) => v + 1)), [base]);
 
   const signIn = useCallback(
     (id: string) => {
-      const u = users.find((x) => x.id === id);
-      if (!u?.active) return;
+      if (!users.find((x) => x.id === id)?.active) return;
       localStorage.setItem(KEY, id);
       setUserId(id);
     },
@@ -54,13 +67,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUserId(null);
   }, []);
 
+  const user = users.find((u) => u.id === userId);
+  const repo = useMemo(() => (base && user ? new ScopedRepository(base, user) : null), [base, user]);
+
   const value = useMemo<SessionContext>(() => {
-    const base = { users, signIn, signOut };
-    if (userId === undefined) return { ...base, status: "loading", user: null, repo: null };
-    const user = users.find((u) => u.id === userId);
-    if (!user) return { ...base, status: "signedOut", user: null, repo: null };
-    return { ...base, status: "signedIn", user, repo: new ScopedRepository(getRepository(), user) };
-  }, [users, userId, signIn, signOut]);
+    const common = { users, teams, version, signIn, signOut };
+    if (userId === undefined) return { ...common, status: "loading", user: null, repo: null };
+    if (!user || !repo) return { ...common, status: "signedOut", user: null, repo: null };
+    return { ...common, status: "signedIn", user, repo };
+  }, [users, teams, version, signIn, signOut, userId, user, repo]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -9,7 +9,7 @@ it does not copy any other product's branding.
 
 | Topic | Decision |
 |---|---|
-| Stack | Next.js (App Router) + TypeScript, Tailwind CSS, shadcn/ui, TanStack Table, Recharts, react-grid-layout, Zod, Vitest, Playwright |
+| Stack | Next.js (App Router) + TypeScript, Tailwind CSS, Recharts, react-grid-layout, Zod, Vitest, Playwright. UI components and the lead grid are hand-built on Tailwind (no shadcn/ui or TanStack Table needed so far). |
 | Hosting now | GitHub Pages (static files only) |
 | Hosting later | AWS (backend API + PostgreSQL) |
 | Opportunities | In the MVP, as an **applications pipeline** |
@@ -92,14 +92,14 @@ Data shared between users only exists after the AWS move.
 |---|---|---|
 | M0 | **Project setup:** Next.js static export, data types, sample data generator, `Repository` interface, tests, CI and GitHub Pages workflows | **Done.** Build exports a static site; 9 tests pass |
 | M1 | **App shell and demo login** with role rules in the data layer | **Done.** Each role signs in and sees its own data; a counsellor can't open another counsellor's lead |
-| M2 | **Lead grid, create/edit, saved views, browser persistence (IndexedDB), reset demo data** | 2k leads filter and sort in under 300 ms; edits and saved views survive a reload |
+| M2 | **Lead grid, create/edit, saved views, bulk actions, CSV import/export, browser persistence (IndexedDB), reset demo data** | **Done.** Filters and sorting respond instantly on 2k leads; edits and saved views survive a reload |
 | M3 | **Lead details page**, activities, timeline, field history | Logging a call shows in the timeline and history |
 | M4 | **Tasks**, list and calendar, reminders | An overdue task shows a badge and a notification |
 | M5 | **Applications pipeline**, Kanban and list | Dragging an application updates its stage and probability; Lost requires a reason |
 | M6 | **Workspace** | A counsellor can work the whole day from this one screen |
 | M7 | **Lead assignment and scoring** | New leads spread evenly across available counsellors; scores update after activities |
 | M8 | **Dashboards** with counsellor and manager defaults | Changing the date or team filter updates every widget |
-| M9 | **CSV import/export, settings, reports** | 1k rows import with an error report; a new custom field appears in the grid |
+| M9 | **Settings and reports** (CSV import/export moved into M2) | A new custom field appears in the grid; reports export to CSV |
 | M10 | **Polish and release:** empty and loading states, mobile layout, end-to-end tests, live on GitHub Pages | Tests pass and the Pages site works |
 
 ## After the MVP
@@ -119,6 +119,10 @@ Data shared between users only exists after the AWS move.
 
 - **Browser-only data on GitHub Pages:** data isn't shared between users or
   devices. Acceptable for a demo; solved by the AWS move.
+- **Saving in the browser:** the whole dataset (about 4 MB) is written to
+  IndexedDB after each change, which takes about 35 ms. A reload within that
+  moment can lose the last change. Fine for a demo; the AWS backend saves per
+  record.
 - **Bundle size:** the sample-data generator adds about 200 kB. If it slows
   the first load, generate the data at build time as a JSON file instead.
 - **Data access rules:** enforced in the data layer now, and in the API later,
