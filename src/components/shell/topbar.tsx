@@ -1,0 +1,47 @@
+"use client";
+
+import { Menu, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { MenuItem, Popover } from "@/components/ui/popover";
+import { GlobalSearch } from "./global-search";
+import { Notifications } from "./notifications";
+import { UserMenu } from "./user-menu";
+
+export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
+  return (
+    <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b border-zinc-200 bg-white/90 px-3 backdrop-blur sm:gap-3 sm:px-4 dark:border-zinc-800 dark:bg-zinc-950/90">
+      <Button variant="ghost" size="icon" className="md:hidden" onClick={onOpenNav} aria-label="Open navigation">
+        <Menu className="h-5 w-5" />
+      </Button>
+      <GlobalSearch />
+      <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        <Popover
+          className="w-56"
+          trigger={(open, toggle) => (
+            <Button size="sm" onClick={toggle} aria-expanded={open} aria-haspopup="menu">
+              <Plus className="h-4 w-4" aria-hidden />
+              <span className="hidden sm:inline">New</span>
+            </Button>
+          )}
+        >
+          {() => (
+            <div role="menu">
+              {/* Wired up as each feature lands. */}
+              <MenuItem disabled hint="M2">
+                New lead
+              </MenuItem>
+              <MenuItem disabled hint="M4">
+                New task
+              </MenuItem>
+              <MenuItem disabled hint="M5">
+                New application
+              </MenuItem>
+            </div>
+          )}
+        </Popover>
+        <Notifications />
+        <UserMenu />
+      </div>
+    </header>
+  );
+}

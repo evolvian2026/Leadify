@@ -209,7 +209,7 @@ export function generateDataset(opts: SeedOptions = {}): Dataset {
     if (owner && stage.type === "OPEN") {
       const n = f.number.int({ min: 0, max: 2 });
       for (let k = 0; k < n; k++) {
-        const done = f.datatype.boolean(0.4);
+        const done = f.datatype.boolean(0.85); // most past-due tasks are completed
         const dueAt = between(new Date(now.getTime() - 10 * DAY_MS), new Date(now.getTime() + 14 * DAY_MS));
         const type = f.helpers.arrayElement(["CALL", "FOLLOW_UP", "COUNSELLING", "CAMPUS_VISIT", "DOCUMENT_CHECK"] as const);
         tasks.push({
