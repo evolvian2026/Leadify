@@ -3,6 +3,9 @@
 An admissions CRM for education teams: enquiries (leads), counselling tasks,
 applications pipeline and dashboards for counsellors and managers.
 
+**Live demo:** https://evolvian2026.github.io/Leadify/ (pick any person to sign
+in as; all data stays in your browser).
+
 See [docs/MVP-PLAN.md](docs/MVP-PLAN.md) for the MVP scope and milestones.
 
 ## Run locally
@@ -24,6 +27,19 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 `npm run build` writes a static site to `out/`.
 
+End-to-end tests (Playwright) run against that static site, served the way
+GitHub Pages serves it. Build first, with the same base path:
+
+```bash
+npx playwright install chromium   # once
+NEXT_PUBLIC_BASE_PATH=/Leadify npm run build
+NEXT_PUBLIC_BASE_PATH=/Leadify npm run e2e
+```
+
+They cover sign-in and role access, leads, a lead's page, applications, tasks,
+dashboards, reports, settings and phone layouts, and fail on any page or console
+error.
+
 ## How data works (for now)
 
 The MVP is hosted on GitHub Pages, which only serves static files. The app
@@ -34,6 +50,9 @@ HTTP adapter implements the same interface and the screens stay unchanged.
 
 ## Deployment
 
-Pushing to `main` runs `.github/workflows/pages.yml`, which builds and
-publishes the site. One-time setup in the repository: **Settings → Pages →
-Build and deployment → Source: GitHub Actions**.
+Pushing to the default branch (or `main`) runs `.github/workflows/pages.yml`,
+which checks, builds and end-to-end tests the site, then publishes it to
+GitHub Pages. It can also be run by hand from the Actions tab.
+
+One-time setup in the repository: **Settings → Pages → Build and deployment →
+Source: GitHub Actions**.

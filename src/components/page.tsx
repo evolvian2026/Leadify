@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Construction, ShieldAlert } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
@@ -37,5 +38,29 @@ export function NoAccess({ children }: { children?: ReactNode }) {
         </p>
       </div>
     </Card>
+  );
+}
+
+/** A placeholder the size of the content that's on its way, announced to screen readers. */
+export function LoadingBlock({ label = "Loading…", className = "h-96" }: { label?: string; className?: string }) {
+  return (
+    <Card role="status" className={cn("animate-pulse bg-zinc-100/70 motion-reduce:animate-none dark:bg-zinc-900", className)}>
+      <span className="sr-only">{label}</span>
+    </Card>
+  );
+}
+
+/** Full-screen spinner while the app opens its browser database. */
+export function AppLoading({ label = "Loading Leadify…" }: { label?: string }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center" role="status">
+      <span className="flex items-center gap-3 text-sm text-zinc-500">
+        <span
+          className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-300 border-t-indigo-600 motion-reduce:animate-none dark:border-zinc-700 dark:border-t-indigo-400"
+          aria-hidden
+        />
+        {label}
+      </span>
+    </div>
   );
 }

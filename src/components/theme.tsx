@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { THEME_KEY as KEY } from "@/lib/theme-script";
 
 export type ThemeChoice = "light" | "dark" | "system";
-const KEY = "leadify.theme";
 
-/** Runs before first paint (inlined in <head>) to avoid a flash of the wrong theme. */
-export const themeScript = `(function(){try{var t=localStorage.getItem("${KEY}")||"system";var d=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);}catch(e){}})();`;
 
 function apply(choice: ThemeChoice) {
   const dark = choice === "dark" || (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);

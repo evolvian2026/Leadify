@@ -41,7 +41,7 @@ export function PipelineBoard({ stages, opps, leads, programs, users, onMove, on
   const dragged = dragId ? opps.find((o) => o.id === dragId) : undefined;
 
   return (
-    <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0" role="region" aria-label="Applications board" tabIndex={0}>
+    <div className="relative -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0" role="region" aria-label="Applications board" tabIndex={0}>
       <div className="flex min-w-max gap-3">
         {stages.map((stage) => {
           const list = byStage.get(stage.id)!;

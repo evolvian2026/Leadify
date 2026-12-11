@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LeadFormProvider } from "@/components/leads/lead-form";
+import { AppLoading } from "@/components/page";
 import { useSession } from "@/components/session-provider";
 import { TaskFormProvider } from "@/components/tasks/task-form";
 import { ApplicationFormProvider } from "@/components/applications/application-form";
@@ -21,14 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [status, router, pathname]);
 
   if (status !== "signedIn") {
-    return (
-      <div
-        className="flex min-h-screen items-center justify-center text-sm text-zinc-500"
-        role="status"
-      >
-        Loading…
-      </div>
-    );
+    return <AppLoading />;
   }
 
   return (

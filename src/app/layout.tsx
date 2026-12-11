@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { SessionProvider } from "@/components/session-provider";
-import { themeScript } from "@/components/theme";
+import { themeScript } from "@/lib/theme-script";
 import { ToastProvider } from "@/components/ui/toast";
 import "./globals.css";
 

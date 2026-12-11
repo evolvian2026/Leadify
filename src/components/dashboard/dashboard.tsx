@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Check, LayoutGrid, Plus, RotateCcw } from "lucide-react";
+import { LoadingBlock } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
 import { Button } from "@/components/ui/button";
 import { MenuItem, Popover } from "@/components/ui/popover";
@@ -130,7 +131,7 @@ export function Dashboard({
   const [dragId, setDragId] = useState<WidgetId | null>(null);
   const [overId, setOverId] = useState<WidgetId | null>(null);
 
-  if (!layout || !filters) return null;
+  if (!layout || !filters) return <LoadingBlock label="Loading dashboard…" />;
 
   const completeTask = async (t: Task) => {
     try {

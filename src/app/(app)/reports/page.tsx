@@ -100,11 +100,11 @@ function ReportsView() {
       <Tabs label="Reports" tabs={REPORT_IDS.map((id) => ({ id, label: REPORT_TITLES[id] }))} value={report} onChange={changeReport}>
         <Card className="mt-4 overflow-hidden p-0">
           {!table ? (
-            <p className="p-6 text-sm text-zinc-500">Loading…</p>
+            <p className="p-6 text-sm text-zinc-500" role="status">Loading…</p>
           ) : !table.rows.length ? (
             <p className="p-6 text-sm text-zinc-500">Nothing to report for this period and these filters.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-sm">
                 <caption className="sr-only">{tableLabel}</caption>
                 <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">

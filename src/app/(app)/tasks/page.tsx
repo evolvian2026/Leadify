@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, CheckCheck, ChevronLeft, ChevronRight, List, Plus, Search, X } from "lucide-react";
 import { PRIORITY_LABELS, TASK_TYPE_LABELS } from "@/components/lead/task-meta";
-import { PageHeader } from "@/components/page";
+import { LoadingBlock, PageHeader } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
 import { RescheduleMenu } from "@/components/tasks/reschedule-menu";
 import { TaskCalendar, type CalendarMode } from "@/components/tasks/task-calendar";
@@ -90,7 +90,7 @@ export default function TasksPage() {
     return (
       <>
         <PageHeader title="Tasks" description="Loading…" />
-        <Card className="h-96 animate-pulse" />
+        <LoadingBlock />
       </>
     );
   }

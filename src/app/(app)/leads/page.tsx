@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Pencil, Plus, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Pencil, Plus, SearchX, Upload, Users } from "lucide-react";
+import { EmptyState } from "@/components/ui/empty-state";
 import { BulkBar } from "@/components/leads/bulk-bar";
 import { ColumnPicker } from "@/components/leads/column-picker";
 import { builtInViews, COLUMN_IDS, COLUMNS, customColumns, type ColumnContext, type ViewDefinition } from "@/components/leads/columns";
@@ -10,7 +11,7 @@ import { FiltersBar, UNASSIGNED, type FilterOptions } from "@/components/leads/f
 import { ImportDialog } from "@/components/leads/import-dialog";
 import { useLeadForm } from "@/components/leads/lead-form";
 import { SaveViewDialog, ViewsMenu } from "@/components/leads/views-menu";
-import { PageHeader } from "@/components/page";
+import { LoadingBlock, PageHeader } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
 import { leadHref } from "@/components/shell/global-search";
 import { Button } from "@/components/ui/button";
@@ -159,7 +160,7 @@ export default function LeadsPage() {
     return (
       <>
         <PageHeader title="Leads" description="Loading…" />
-        <Card className="h-96 animate-pulse" />
+        <LoadingBlock />
       </>
     );
   }
@@ -342,7 +343,7 @@ export default function LeadsPage() {
       )}
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="border-b border-zinc-100 bg-zinc-50 text-left text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">
               <tr>
@@ -420,19 +421,40 @@ export default function LeadsPage() {
                   </tr>
                 );
               })}
-              {result && rows.length === 0 && (
-                <tr>
-                  <td colSpan={visibleColumns.length + 3} className="px-3 py-12 text-center text-zinc-500">
-                    No leads match these filters.{" "}
-                    <button type="button" onClick={() => update({ filters: {} })} className="font-medium text-indigo-600 hover:underline dark:text-indigo-300">
-                      Clear filters
-                    </button>
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
+        {result && rows.length === 0 &&
+          (Object.values(state.filters).some((v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== "")) ? (
+            <EmptyState
+              icon={SearchX}
+              title="No leads match these filters"
+              actions={
+                <Button variant="secondary" size="sm" onClick={() => update({ filters: {} })}>
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={Users}
+              title="No leads yet"
+              actions={
+                <>
+                  <Button size="sm" onClick={() => openCreate()}>
+                    <Plus className="h-4 w-4" aria-hidden /> New lead
+                  </Button>
+                  {can(user, "lead.import") && (
+                    <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+                      Import a CSV
+                    </Button>
+                  )}
+                </>
+              }
+            >
+              {user.role === "REP" ? "Leads assigned to you will show up here, or add one yourself." : "Add a student enquiry or import a spreadsheet of them."}
+            </EmptyState>
+          ))}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 px-3 py-2 text-sm dark:border-zinc-800">
           <label className="flex items-center gap-2 text-zinc-500">

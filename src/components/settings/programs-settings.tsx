@@ -54,7 +54,7 @@ export function ProgramsSettings({ programs, usage }: { programs: Program[]; usa
 
   return (
     <div className="space-y-4">
-      <Card className="overflow-x-auto">
+      <Card className="relative overflow-x-auto">
         <div className="border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
           <h2 className="text-sm font-semibold">Programmes</h2>
           <p className="text-xs text-zinc-500">The fee is the default value of a new application. Programmes in use can&apos;t be removed.</p>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { ACTIVITY_META } from "@/components/lead/activity-meta";
 import { TASK_TYPE_LABELS } from "@/components/lead/task-meta";
-import { PageHeader } from "@/components/page";
+import { LoadingBlock, PageHeader } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
 import { Card } from "@/components/ui/card";
 import { Tabs } from "@/components/ui/tabs";
@@ -251,7 +251,7 @@ export default function WorkspacePage() {
     return (
       <>
         <PageHeader title="Workspace" description="Loading your day…" />
-        <Card className="h-96 animate-pulse" />
+        <LoadingBlock />
       </>
     );
   }

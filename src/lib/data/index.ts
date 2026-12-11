@@ -44,18 +44,32 @@ export async function openRepository(store: DatasetStore): Promise<MemoryReposit
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let saving: Promise<void> = Promise.resolve();
+  let pending = 0;
+  // Marks the page while changes are still being written, so tests (and anything
+  // else that reloads the page) can wait for the data to be safe.
+  const mark = () => {
+    if (typeof document !== "undefined") document.documentElement.toggleAttribute("data-saving", pending > 0 || timer !== null);
+  };
   const save = () => {
     timer = null;
+    pending++;
     // Chain saves so an older snapshot can never finish after a newer one.
-    saving = saving.then(() =>
-      store.save({ version: DATA_VERSION, savedAt: new Date().toISOString(), data: repo.snapshot() }).catch((e) => {
-        console.warn("Couldn't save data in this browser", e);
-      }),
-    );
+    saving = saving
+      .then(() =>
+        store.save({ version: DATA_VERSION, savedAt: new Date().toISOString(), data: repo.snapshot() }).catch((e) => {
+          console.warn("Couldn't save data in this browser", e);
+        }),
+      )
+      .finally(() => {
+        pending--;
+        mark();
+      });
+    mark();
     return saving;
   };
   repo.subscribe(() => {
     if (!timer) timer = setTimeout(save, SAVE_DELAY_MS);
+    mark();
   });
   if (typeof window !== "undefined") {
     const flush = () => {

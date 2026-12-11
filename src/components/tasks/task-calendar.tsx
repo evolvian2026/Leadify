@@ -54,7 +54,7 @@ export function TaskCalendar({
   };
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <div className="grid min-w-[44rem] grid-cols-7 border-t border-l border-zinc-200 dark:border-zinc-800" role="grid" aria-label="Task calendar">
         {WEEKDAYS.map((w) => (
           <div key={w} role="columnheader" className="border-r border-b border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">

@@ -9,7 +9,7 @@ it does not copy any other product's branding.
 
 | Topic | Decision |
 |---|---|
-| Stack | Next.js (App Router) + TypeScript, Tailwind CSS, Recharts, react-grid-layout, Zod, Vitest, Playwright. UI components and the lead grid are hand-built on Tailwind (no shadcn/ui or TanStack Table needed so far). |
+| Stack | Next.js (App Router) + TypeScript, Tailwind CSS, Zod, Vitest, Playwright. UI components, the lead grid, the dashboard grid and charts are hand-built (Tailwind and SVG), so no shadcn/ui, TanStack Table, Recharts or react-grid-layout. |
 | Hosting now | GitHub Pages (static files only) |
 | Hosting later | AWS (backend API + PostgreSQL) |
 | Opportunities | In the MVP, as an **applications pipeline** |
@@ -100,7 +100,7 @@ Data shared between users only exists after the AWS move.
 | M7 | **Lead assignment and scoring**: routing rules pick the team, round robin or least loaded picks the counsellor (skipping inactive, paused and full ones), auto-assign on create and import and in bulk, per-counsellor lead limits; editable quality and engagement points with rescoring | **Done.** New leads spread evenly across available counsellors; scores update after activities and when the rules change |
 | M8 | **Dashboards** with counsellor and manager defaults: key numbers compared with the previous period, enquiry trend, enquiry-to-enrolment funnel, leads by stage and source, counsellor leaderboard with speed to lead, overdue tasks per counsellor, pipeline value by stage, enrolments by programme, activity by type, tasks due today; one date, team and counsellor filter row; widgets can be dragged, resized, added and removed, with layouts saved per user; every chart has a table view | **Done.** Changing the date or team filter updates every widget (tasks due today always shows today) |
 | M9 | **Settings and reports** (CSV import/export moved into M2): admins manage users, teams, lead and application stages (with probabilities), programmes, lead sources and custom lead fields (text, number, date, choice, yes/no), with removals moving affected leads; custom fields appear in the lead form, grid, detail page, history and CSV import/export; reports for source performance, counsellor productivity, stage conversion and programme-wise enrolments with the date, team and counsellor filters, sortable tables, totals and CSV export | **Done.** A new custom field appears in the grid; reports export to CSV |
-| M10 | **Polish and release:** empty and loading states, mobile layout, end-to-end tests, live on GitHub Pages | Tests pass and the Pages site works |
+| M10 | **Polish and release:** empty and loading states, mobile layout (no sideways scrolling on any page), a 404 page, the intermittent hydration error fixed, end-to-end tests (Playwright, run in CI against the Pages build), deploy workflow on the default branch | **Done.** Tests pass in CI; the Pages site goes live once Pages is switched on in the repository settings |
 
 ## After the MVP
 

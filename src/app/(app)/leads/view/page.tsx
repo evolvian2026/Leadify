@@ -12,7 +12,7 @@ import { TASK_TYPE_LABELS } from "@/components/lead/task-meta";
 import { TasksPanel, type TasksHandle } from "@/components/lead/tasks-panel";
 import { Timeline } from "@/components/lead/timeline";
 import { useLeadForm } from "@/components/leads/lead-form";
-import { NoAccess, PageHeader } from "@/components/page";
+import { LoadingBlock, NoAccess, PageHeader } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,7 +68,7 @@ function LeadView() {
     return { lead, stages, programs, oppStages, activities, tasks, opportunities, changes, fields: settings.customFields };
   }, [repo, id, version]);
 
-  if (!data) return <p className="text-sm text-zinc-500" role="status">Loading…</p>;
+  if (!data) return <LoadingBlock label="Loading student…" className="h-[32rem]" />;
   if (!data.lead) {
     return (
       <>

@@ -51,7 +51,7 @@ export function UsersSettings({ teams, settings, openCounts }: { teams: Team[]; 
   const order = [...users].sort((a, b) => (a.teamId ?? "").localeCompare(b.teamId ?? "") || a.role.localeCompare(b.role) || a.name.localeCompare(b.name));
 
   return (
-    <Card className="overflow-x-auto">
+    <Card className="relative overflow-x-auto">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
         <div>
           <h2 className="text-sm font-semibold">Users</h2>

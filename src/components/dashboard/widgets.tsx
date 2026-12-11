@@ -195,7 +195,7 @@ function Leaderboard({ ctx }: { ctx: WidgetContext }) {
   if (!rows.length) return <Empty>No counsellors in this view.</Empty>;
   const top = Math.max(1, ...rows.map((r) => r.enrolments));
   return (
-    <div className="-mx-2 overflow-x-auto">
+    <div className="relative -mx-2 overflow-x-auto">
       <table className="w-full min-w-[36rem] text-sm">
         <caption className="sr-only">
           Counsellors ranked by enrolments, then applications
@@ -339,13 +339,15 @@ export function widgetContent(id: WidgetId, ctx: WidgetContext): WidgetContent {
       const prevLabel = `${period[0].toUpperCase()}${period.slice(1)}`;
       return {
         subtitle: `New enquiries per ${unit}`,
-        body: (
+        body: d.trend.some((p) => p.value + p.previous > 0) ? (
           <LineChart
             points={d.trend}
             currentLabel="This period"
             previousLabel={prevLabel}
             label={`New enquiries per ${unit}, this period and the ${period}`}
           />
+        ) : (
+          <Empty>No enquiries in this period or the one before.</Empty>
         ),
         table: table(
           {
@@ -568,12 +570,14 @@ export function widgetContent(id: WidgetId, ctx: WidgetContext): WidgetContent {
       ];
       return {
         subtitle: `Calls, emails and meetings logged per ${unit}`,
-        body: (
+        body: d.activityByType.some((p) => p.CALL + p.EMAIL + p.MEETING > 0) ? (
           <StackedColumns
             points={d.activityByType}
             series={series}
             label={`Calls, emails and meetings per ${unit}`}
           />
+        ) : (
+          <Empty>No calls, emails or meetings logged in this period.</Empty>
         ),
         table: table(
           {

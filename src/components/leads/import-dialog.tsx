@@ -195,7 +195,7 @@ export function ImportDialog({ open, onClose, refs }: { open: boolean; onClose: 
 
       {step.kind === "map" && (
         <div className="space-y-4">
-          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+          <div className="relative overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
             <table className="w-full text-sm">
               <thead className="bg-zinc-50 text-left text-xs text-zinc-500 dark:bg-zinc-800/50">
                 <tr>

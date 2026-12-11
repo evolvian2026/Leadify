@@ -2,16 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Download, KanbanSquare, List, Pencil, Plus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, GraduationCap, KanbanSquare, List, Pencil, Plus, Search, X } from "lucide-react";
 import { useApplicationForm, usePipelineMeta } from "@/components/applications/application-form";
 import { PipelineBoard } from "@/components/applications/pipeline-board";
 import { StageMenu } from "@/components/applications/stage-menu";
-import { PageHeader } from "@/components/page";
+import { LoadingBlock, PageHeader } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
 import { leadHref } from "@/components/shell/global-search";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { assignableUsers, can } from "@/lib/auth/permissions";
 import { downloadCsv, toCsv } from "@/lib/csv";
@@ -78,7 +79,7 @@ export default function ApplicationsPage() {
     return (
       <>
         <PageHeader title="Applications" description="Loading…" />
-        <Card className="h-96 animate-pulse" />
+        <LoadingBlock />
       </>
     );
   }
@@ -301,6 +302,22 @@ export default function ApplicationsPage() {
         )}
       </div>
 
+      {opps.length === 0 && (
+        <Card className="mb-4">
+          <EmptyState
+            icon={GraduationCap}
+            title="No applications yet"
+            actions={
+              <Button size="sm" onClick={() => openCreate()}>
+                <Plus className="h-4 w-4" aria-hidden /> New application
+              </Button>
+            }
+          >
+            Start one when a student decides to apply, here or from their lead page. It then moves through these stages to enrolment.
+          </EmptyState>
+        </Card>
+      )}
+
       {state.view === "board" ? (
         <>
           <PipelineBoard stages={stages} opps={filtered} leads={leads} programs={programMap} users={userMap} onMove={move} onEdit={openEdit} now={now} />
@@ -308,7 +325,7 @@ export default function ApplicationsPage() {
         </>
       ) : (
         <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <caption className="sr-only">Applications</caption>
               <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">

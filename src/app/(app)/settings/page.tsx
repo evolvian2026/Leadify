@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { NoAccess, PageHeader } from "@/components/page";
+import { LoadingBlock, NoAccess, PageHeader } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
 import { AssignmentSettings } from "@/components/settings/assignment-settings";
 import { ScoringSettings } from "@/components/settings/scoring-settings";
@@ -13,7 +13,6 @@ import { SourcesSettings } from "@/components/settings/sources-settings";
 import { StagesSettings } from "@/components/settings/stages-settings";
 import { TeamsSettings } from "@/components/settings/teams-settings";
 import { UsersSettings } from "@/components/settings/users-settings";
-import { Card } from "@/components/ui/card";
 import { Tabs } from "@/components/ui/tabs";
 import { openLeadCounts } from "@/lib/assignment";
 import { can } from "@/lib/auth/permissions";
@@ -96,7 +95,7 @@ function SettingsView() {
     <>
       <PageHeader title="Settings" description="Users, teams, stages, programmes, sources, custom fields, assignment and scoring" />
       {!data ? (
-        <Card className="h-96 animate-pulse" />
+        <LoadingBlock />
       ) : (
         <Tabs
           label="Settings sections"
