@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useSignedIn } from "@/components/session-provider";
 import { Button } from "@/components/ui/button";
@@ -9,9 +10,33 @@ import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { isActive, NAV } from "./nav";
 
+const REFRESH_MS = 60_000;
+
+/** Open overdue tasks: a counsellor's own, or all in scope for managers and admins. */
+function useOverdueCount() {
+  const { repo, user, version } = useSignedIn();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const now = new Date().toISOString();
+      const tasks = await repo.listTasks({ status: "OPEN", assigneeId: user.role === "REP" ? user.id : undefined });
+      if (!cancelled) setCount(tasks.filter((t) => t.dueAt < now).length);
+    };
+    load();
+    const t = setInterval(load, REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [repo, user, version]);
+  return count;
+}
+
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user } = useSignedIn();
+  const overdue = useOverdueCount();
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
       {NAV.filter((n) => !n.roles || n.roles.includes(user.role)).map(({ href, label, icon: Icon }) => {
@@ -30,7 +55,16 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
             )}
           >
             <Icon className="h-4 w-4" aria-hidden />
-            {label}
+            <span className="flex-1">{label}</span>
+            {href === "/tasks" && overdue > 0 && (
+              <span
+                className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-white tabular-nums"
+                aria-label={`${overdue} overdue`}
+                title={`${overdue} overdue`}
+              >
+                {overdue > 99 ? "99+" : overdue}
+              </span>
+            )}
           </Link>
         );
       })}

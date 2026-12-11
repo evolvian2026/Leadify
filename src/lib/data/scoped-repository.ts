@@ -1,5 +1,5 @@
 import { can, inScope, ownerScope, type Action, type OwnerScope } from "../auth/permissions";
-import type { ActivityInputRaw, LeadInputRaw, Task, TaskInputRaw, User } from "../types";
+import type { ActivityInputRaw, LeadInputRaw, Task, TaskInputRaw, TaskPatch, User } from "../types";
 import {
   PermissionError,
   type BulkLeadPatch,
@@ -195,6 +195,18 @@ export class ScopedRepository implements Repository {
   async setTaskStatus(id: string, status: Task["status"]) {
     if (!(await this.getTask(id))) throw new PermissionError("You can only update tasks you can see");
     return this.inner.setTaskStatus(id, status, this.actor);
+  }
+
+  /** Counsellors can reschedule and edit their own tasks; only managers and admins can reassign them. */
+  async updateTask(id: string, patch: TaskPatch) {
+    const task = await this.getTask(id);
+    if (!task) throw new PermissionError("You can only update tasks you can see");
+    const next = { ...patch };
+    if (patch.assigneeId !== undefined && patch.assigneeId !== task.assigneeId) {
+      this.require("lead.assign", "Only managers and admins can reassign tasks");
+      if (!inScope(await this.scope(), patch.assigneeId)) throw new PermissionError("You can only give tasks to your team");
+    } else delete next.assigneeId;
+    return this.inner.updateTask(id, next, this.actor);
   }
 
   async listFieldChanges(leadId: string) {

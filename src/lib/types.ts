@@ -245,6 +245,10 @@ export const TaskInput = z.object({
 export type TaskInput = z.infer<typeof TaskInput>;
 export type TaskInputRaw = z.input<typeof TaskInput>;
 
+/** Fields that can be changed on an existing task (edit or reschedule). */
+export const TaskPatch = TaskInput.omit({ leadId: true }).partial();
+export type TaskPatch = z.infer<typeof TaskPatch>;
+
 /** One field's change on a lead, for the History tab. Values are stored raw (ids, not names). */
 export const FieldChange = z.object({
   id: z.string(),

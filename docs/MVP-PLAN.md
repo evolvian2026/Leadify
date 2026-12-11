@@ -94,7 +94,7 @@ Data shared between users only exists after the AWS move.
 | M1 | **App shell and demo login** with role rules in the data layer | **Done.** Each role signs in and sees its own data; a counsellor can't open another counsellor's lead |
 | M2 | **Lead grid, create/edit, saved views, bulk actions, CSV import/export, browser persistence (IndexedDB), reset demo data** | **Done.** Filters and sorting respond instantly on 2k leads; edits and saved views survive a reload |
 | M3 | **Lead details page**: quick actions, activity timeline, tasks on the lead, applications list, field history | **Done.** Logging a call shows in the timeline and updates engagement; edits show in History |
-| M4 | **Tasks**, list and calendar, reminders | An overdue task shows a badge and a notification |
+| M4 | **Tasks**: list grouped by due date, month and week calendar with drag to reschedule, filters, bulk complete and reschedule, reminders | **Done.** Overdue tasks show a badge on Tasks in the sidebar and in the bell |
 | M5 | **Applications pipeline**, Kanban and list | Dragging an application updates its stage and probability; Lost requires a reason |
 | M6 | **Workspace** | A counsellor can work the whole day from this one screen |
 | M7 | **Lead assignment and scoring** | New leads spread evenly across available counsellors; scores update after activities |

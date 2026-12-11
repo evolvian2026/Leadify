@@ -105,3 +105,30 @@ describe("field history", () => {
     expect(await as(otherTeamRep).listFieldChanges(mine.id)).toEqual([]);
   });
 });
+
+describe("updating tasks", () => {
+  it("reschedules and edits a counsellor's own task", async () => {
+    const { as, rep, mine } = setup();
+    const t = await as(rep).createTask({ leadId: mine.id, title: "Call", type: "CALL", dueAt: inDays(1) });
+    const due = inDays(3);
+    const u = await as(rep).updateTask(t.id, { dueAt: due, title: "Call about hostel", priority: "HIGH" });
+    expect(u).toMatchObject({ dueAt: due, title: "Call about hostel", priority: "HIGH", assigneeId: rep.id });
+  });
+
+  it("only lets managers reassign, and only within their team", async () => {
+    const { as, rep, manager, teammate, otherTeamRep, mine } = setup();
+    const t = await as(rep).createTask({ leadId: mine.id, title: "Call", type: "CALL", dueAt: inDays(1) });
+    await expect(as(rep).updateTask(t.id, { assigneeId: teammate.id })).rejects.toBeInstanceOf(PermissionError);
+    await expect(as(manager).updateTask(t.id, { assigneeId: otherTeamRep.id })).rejects.toBeInstanceOf(PermissionError);
+    expect((await as(manager).updateTask(t.id, { assigneeId: teammate.id })).assigneeId).toBe(teammate.id);
+    // Now the original counsellor can no longer see or change it.
+    await expect(as(rep).updateTask(t.id, { title: "x" })).rejects.toBeInstanceOf(PermissionError);
+  });
+
+  it("rejects an empty title or a bad date", async () => {
+    const { as, rep, mine } = setup();
+    const t = await as(rep).createTask({ leadId: mine.id, title: "Call", type: "CALL", dueAt: inDays(1) });
+    await expect(as(rep).updateTask(t.id, { title: " " })).rejects.toThrow(/title/);
+    await expect(as(rep).updateTask(t.id, { dueAt: "soon" })).rejects.toThrow(/due date/);
+  });
+});

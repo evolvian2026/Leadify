@@ -13,6 +13,7 @@ import type {
   Stage,
   Task,
   TaskInputRaw,
+  TaskPatch,
   Team,
   User,
 } from "../types";
@@ -113,6 +114,8 @@ export interface Repository {
   getTask(id: string): Promise<Task | null>;
   createTask(input: TaskInputRaw, actor?: Actor): Promise<Task>;
   setTaskStatus(id: string, status: Task["status"], actor?: Actor): Promise<Task>;
+  /** Edits or reschedules a task. */
+  updateTask(id: string, patch: TaskPatch, actor?: Actor): Promise<Task>;
   /** Field changes on a lead, newest first. */
   listFieldChanges(leadId: string): Promise<FieldChange[]>;
 

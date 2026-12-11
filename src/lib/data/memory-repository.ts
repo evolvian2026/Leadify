@@ -3,6 +3,7 @@ import {
   ActivityInput,
   LeadInput,
   TaskInput,
+  TaskPatch,
   type Activity,
   type ActivityInputRaw,
   type Dataset,
@@ -403,6 +404,23 @@ export class MemoryRepository implements Repository {
 
   async listFieldChanges(leadId: string): Promise<FieldChange[]> {
     return this.data.fieldChanges.filter((c) => c.leadId === leadId).sort((a, b) => b.changedAt.localeCompare(a.changedAt));
+  }
+
+  async updateTask(id: string, raw: TaskPatch) {
+    const task = this.data.tasks.find((t) => t.id === id);
+    if (!task) throw new NotFoundError("Task not found");
+    const patch = TaskPatch.parse(raw);
+    if (patch.assigneeId && patch.assigneeId !== task.assigneeId) {
+      const assignee = this.data.users.find((u) => u.id === patch.assigneeId);
+      if (!assignee) throw new NotFoundError(`Unknown user ${patch.assigneeId}`);
+      if (!assignee.active) throw new NotFoundError(`${assignee.name} is inactive and can't be given tasks`);
+    }
+    Object.assign(task, {
+      ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
+      ...(patch.dueAt ? { dueAt: new Date(patch.dueAt).toISOString() } : {}),
+    });
+    this.changed();
+    return task;
   }
 
   async getTask(id: string) {
