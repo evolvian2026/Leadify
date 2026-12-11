@@ -1,5 +1,5 @@
 import { can, inScope, ownerScope, type Action, type OwnerScope } from "../auth/permissions";
-import type { ActivityInputRaw, LeadInputRaw, Task, TaskInputRaw, TaskPatch, User } from "../types";
+import type { ActivityInputRaw, LeadInputRaw, OpportunityInputRaw, OpportunityPatch, Task, TaskInputRaw, TaskPatch, User } from "../types";
 import {
   PermissionError,
   type BulkLeadPatch,
@@ -207,6 +207,46 @@ export class ScopedRepository implements Repository {
       if (!inScope(await this.scope(), patch.assigneeId)) throw new PermissionError("You can only give tasks to your team");
     } else delete next.assigneeId;
     return this.inner.updateTask(id, next, this.actor);
+  }
+
+  // --- Applications ------------------------------------------------------------
+
+  /** An application is visible when its owner is in scope and its lead is visible. */
+  async getOpportunity(id: string) {
+    const opp = await this.inner.getOpportunity(id);
+    if (!opp) return null;
+    return inScope(await this.scope(), opp.ownerId) && (await this.getLead(opp.leadId)) ? opp : null;
+  }
+
+  /** Counsellors own the applications they start; managers may give them to their team. */
+  async createOpportunity(input: OpportunityInputRaw) {
+    this.require("lead.edit", "You can't start applications");
+    await this.requireLeads([input.leadId]);
+    let ownerId = this.viewer.id;
+    if (can(this.viewer, "lead.assign")) {
+      const lead = (await this.inner.getLead(input.leadId))!;
+      ownerId = input.ownerId ?? lead.ownerId ?? this.viewer.id;
+      if (!inScope(await this.scope(), ownerId)) throw new PermissionError("You can only give applications to your team");
+    }
+    return this.inner.createOpportunity({ ...input, ownerId }, this.actor);
+  }
+
+  async updateOpportunity(id: string, patch: OpportunityPatch) {
+    this.require("lead.edit", "You can't edit applications");
+    const opp = await this.getOpportunity(id);
+    if (!opp) throw new PermissionError("You can only change applications you can see");
+    const next = { ...patch };
+    if (patch.ownerId !== undefined && patch.ownerId !== opp.ownerId) {
+      this.require("lead.assign", "Only managers and admins can reassign applications");
+      if (!inScope(await this.scope(), patch.ownerId)) throw new PermissionError("You can only give applications to your team");
+    } else delete next.ownerId;
+    return this.inner.updateOpportunity(id, next, this.actor);
+  }
+
+  async moveOpportunity(id: string, stageId: string, opts?: { lostReason?: string }) {
+    this.require("lead.edit", "You can't move applications");
+    if (!(await this.getOpportunity(id))) throw new PermissionError("You can only change applications you can see");
+    return this.inner.moveOpportunity(id, stageId, opts, this.actor);
   }
 
   async listFieldChanges(leadId: string) {

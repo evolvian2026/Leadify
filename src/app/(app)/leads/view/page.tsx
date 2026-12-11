@@ -272,8 +272,9 @@ function LeadView() {
             )}
             {tab === "applications" && (
               <ApplicationsPanel
+                lead={lead}
                 opportunities={opportunities}
-                stages={new Map(oppStages.map((s) => [s.id, s]))}
+                stages={[...oppStages].sort((a, b) => a.order - b.order)}
                 programs={programMap}
                 users={userMap}
               />

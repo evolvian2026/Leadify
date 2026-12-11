@@ -95,7 +95,7 @@ Data shared between users only exists after the AWS move.
 | M2 | **Lead grid, create/edit, saved views, bulk actions, CSV import/export, browser persistence (IndexedDB), reset demo data** | **Done.** Filters and sorting respond instantly on 2k leads; edits and saved views survive a reload |
 | M3 | **Lead details page**: quick actions, activity timeline, tasks on the lead, applications list, field history | **Done.** Logging a call shows in the timeline and updates engagement; edits show in History |
 | M4 | **Tasks**: list grouped by due date, month and week calendar with drag to reschedule, filters, bulk complete and reschedule, reminders | **Done.** Overdue tasks show a badge on Tasks in the sidebar and in the bell |
-| M5 | **Applications pipeline**, Kanban and list | Dragging an application updates its stage and probability; Lost requires a reason |
+| M5 | **Applications pipeline**: board by stage with drag and drop or a move menu, list with sorting and CSV export, summary (pipeline, weighted, enrolled this month, win rate, overdue decisions), start and edit applications from anywhere | **Done.** Dragging an application updates its stage and probability; Lost requires a reason; starting one moves the student to Application Started and enrolling marks them Enrolled |
 | M6 | **Workspace** | A counsellor can work the whole day from this one screen |
 | M7 | **Lead assignment and scoring** | New leads spread evenly across available counsellors; scores update after activities |
 | M8 | **Dashboards** with counsellor and manager defaults | Changing the date or team filter updates every widget |

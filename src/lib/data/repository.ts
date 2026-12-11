@@ -7,6 +7,8 @@ import type {
   LeadFilters,
   LeadInputRaw,
   Opportunity,
+  OpportunityInputRaw,
+  OpportunityPatch,
   OpportunityStage,
   Program,
   SavedView,
@@ -118,6 +120,20 @@ export interface Repository {
   updateTask(id: string, patch: TaskPatch, actor?: Actor): Promise<Task>;
   /** Field changes on a lead, newest first. */
   listFieldChanges(leadId: string): Promise<FieldChange[]>;
+
+  // Applications (opportunities)
+  getOpportunity(id: string): Promise<Opportunity | null>;
+  /**
+   * Starts an application in the first stage. Moves the lead forward to the
+   * last open lead stage (Application Started) if it is behind.
+   */
+  createOpportunity(input: OpportunityInputRaw, actor?: Actor): Promise<Opportunity>;
+  updateOpportunity(id: string, patch: OpportunityPatch, actor?: Actor): Promise<Opportunity>;
+  /**
+   * Moves an application to another stage and resets its probability to the
+   * stage's default. Lost needs a reason. Winning it marks the lead enrolled.
+   */
+  moveOpportunity(id: string, stageId: string, opts?: { lostReason?: string }, actor?: Actor): Promise<Opportunity>;
 
   // Saved views
   listSavedViews(): Promise<SavedView[]>;

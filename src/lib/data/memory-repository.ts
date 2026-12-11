@@ -2,6 +2,8 @@ import { engagementScore, qualityScore } from "../scoring";
 import {
   ActivityInput,
   LeadInput,
+  OpportunityInput,
+  OpportunityPatch,
   TaskInput,
   TaskPatch,
   type Activity,
@@ -10,6 +12,8 @@ import {
   type FieldChange,
   type Lead,
   type LeadInputRaw,
+  type Opportunity,
+  type OpportunityInputRaw,
   type SavedView,
   type Task,
   type TaskInputRaw,
@@ -425,6 +429,141 @@ export class MemoryRepository implements Repository {
 
   async getTask(id: string) {
     return this.data.tasks.find((t) => t.id === id) ?? null;
+  }
+
+  // --- Applications ------------------------------------------------------------
+
+  async getOpportunity(id: string) {
+    return this.data.opportunities.find((o) => o.id === id) ?? null;
+  }
+
+  private programName(id: string) {
+    return this.data.programs.find((p) => p.id === id)?.name ?? "programme";
+  }
+
+  private oppStage(id: string) {
+    const stage = this.data.opportunityStages.find((s) => s.id === id);
+    if (!stage) throw new NotFoundError(`Unknown application stage ${id}`);
+    return stage;
+  }
+
+  private assertOwner(ownerId: string) {
+    const owner = this.data.users.find((u) => u.id === ownerId);
+    if (!owner) throw new NotFoundError(`Unknown user ${ownerId}`);
+    if (!owner.active) throw new NotFoundError(`${owner.name} is inactive and can't be given applications`);
+  }
+
+  /** Moves a lead to another stage, recording it like a manual change. */
+  private moveLead(lead: Lead, stageId: string, actor: Actor | undefined, at: string) {
+    if (lead.stageId === stageId) return;
+    const updated: Lead = { ...lead, stageId, updatedAt: at };
+    this.logChanges(lead, updated, actor, at);
+    Object.assign(lead, updated);
+  }
+
+  private logOnLead(opp: Opportunity, type: Activity["type"], notes: string, actor: Actor | undefined, at: string) {
+    this.data.activities.push({
+      id: newId("act"),
+      leadId: opp.leadId,
+      opportunityId: opp.id,
+      type,
+      notes,
+      outcome: null,
+      createdById: requireActor(actor).userId,
+      createdAt: at,
+    });
+  }
+
+  async createOpportunity(raw: OpportunityInputRaw, actor?: Actor) {
+    const input = OpportunityInput.parse(raw);
+    const lead = this.leadIndex.get(input.leadId);
+    if (!lead) throw new NotFoundError("Lead not found");
+    const program = this.data.programs.find((p) => p.id === input.programId);
+    if (!program) throw new NotFoundError(`Unknown programme ${input.programId}`);
+    const ownerId = input.ownerId ?? lead.ownerId ?? requireActor(actor).userId;
+    this.assertOwner(ownerId);
+    const first = [...this.data.opportunityStages].filter((s) => s.type === "OPEN").sort((a, b) => a.order - b.order)[0];
+    const at = new Date().toISOString();
+    const opp: Opportunity = {
+      id: newId("opp"),
+      leadId: lead.id,
+      programId: program.id,
+      stageId: first.id,
+      value: input.value ?? program.fee,
+      probability: first.probability,
+      expectedCloseDate: new Date(`${input.expectedCloseDate}T00:00:00`).toISOString(),
+      ownerId,
+      lostReason: null,
+      createdAt: at,
+      updatedAt: at,
+    };
+    this.data.opportunities.push(opp);
+    this.logOnLead(opp, "SYSTEM", `Application started for ${program.name}`, actor, at);
+    // An open lead that is behind moves to the last open stage (Application Started).
+    const current = this.data.stages.find((s) => s.id === lead.stageId);
+    const target = [...this.data.stages].filter((s) => s.type === "OPEN").sort((a, b) => b.order - a.order)[0];
+    if (current?.type === "OPEN" && target && current.order < target.order) this.moveLead(lead, target.id, actor, at);
+    lead.lastActivityAt = at;
+    this.changed();
+    return opp;
+  }
+
+  async updateOpportunity(id: string, raw: OpportunityPatch, actor?: Actor) {
+    const opp = this.data.opportunities.find((o) => o.id === id);
+    if (!opp) throw new NotFoundError("Application not found");
+    const patch = OpportunityPatch.parse(raw);
+    if (patch.programId && !this.data.programs.some((p) => p.id === patch.programId)) throw new NotFoundError(`Unknown programme ${patch.programId}`);
+    if (patch.ownerId && patch.ownerId !== opp.ownerId) this.assertOwner(patch.ownerId);
+    const at = new Date().toISOString();
+    const before = { ...opp };
+    Object.assign(opp, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)), {
+      ...(patch.expectedCloseDate ? { expectedCloseDate: new Date(`${patch.expectedCloseDate}T00:00:00`).toISOString() } : {}),
+      updatedAt: at,
+    });
+    const notes: string[] = [];
+    if (before.programId !== opp.programId) notes.push(`programme changed to ${this.programName(opp.programId)}`);
+    if (before.value !== opp.value) notes.push(`fee changed to ₹${opp.value.toLocaleString("en-IN")}`);
+    if (before.ownerId !== opp.ownerId) notes.push(`assigned to ${this.userName(opp.ownerId)}`);
+    if (notes.length) this.logOnLead(opp, "SYSTEM", `Application for ${this.programName(opp.programId)}: ${notes.join(", ")}`, actor, at);
+    this.changed();
+    return opp;
+  }
+
+  async moveOpportunity(id: string, stageId: string, opts: { lostReason?: string } = {}, actor?: Actor) {
+    const opp = this.data.opportunities.find((o) => o.id === id);
+    if (!opp) throw new NotFoundError("Application not found");
+    const stage = this.oppStage(stageId);
+    const reason = opts.lostReason?.trim() ?? "";
+    if (stage.type === "LOST" && !reason) throw new RangeError("Give a reason for losing this application");
+    if (reason.length > 200) throw new RangeError("Keep the reason under 200 characters");
+    if (opp.stageId === stageId) {
+      // Staying in Lost: the reason can still be corrected.
+      if (stage.type === "LOST" && reason !== opp.lostReason) {
+        const at = new Date().toISOString();
+        Object.assign(opp, { lostReason: reason, updatedAt: at });
+        this.logOnLead(opp, "SYSTEM", `Application for ${this.programName(opp.programId)}: reason lost changed to ${reason}`, actor, at);
+        this.changed();
+      }
+      return opp;
+    }
+    const from = this.oppStage(opp.stageId);
+    const at = new Date().toISOString();
+    Object.assign(opp, { stageId, probability: stage.probability, lostReason: stage.type === "LOST" ? reason : null, updatedAt: at });
+    this.logOnLead(
+      opp,
+      "STAGE_CHANGE",
+      `Application for ${this.programName(opp.programId)} moved from ${from.name} to ${stage.name}${stage.type === "LOST" ? ` (${reason})` : ""}`,
+      actor,
+      at,
+    );
+    const lead = this.leadIndex.get(opp.leadId);
+    if (lead) {
+      lead.lastActivityAt = at;
+      const won = this.data.stages.find((s) => s.type === "WON");
+      if (stage.type === "WON" && won) this.moveLead(lead, won.id, actor, at);
+    }
+    this.changed();
+    return opp;
   }
 
   // --- Saved views -------------------------------------------------------------

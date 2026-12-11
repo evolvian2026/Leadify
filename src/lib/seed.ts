@@ -3,6 +3,7 @@ import { engagementScore, qualityScore } from "./scoring";
 import {
   CALL_OUTCOMES,
   LEAD_SOURCES,
+  LOST_REASONS,
   QUALIFICATIONS,
   type Activity,
   type ActivityType,
@@ -77,8 +78,9 @@ const NOTES = [
   "Asked whether lateral entry is possible.",
 ];
 
-const LOST_REASONS = ["Chose another institute", "Fee too high", "Not eligible", "Deferred to next year", "No response"];
 
+
+const startOfLocalDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 /** Builds a reproducible education-CRM sample dataset. */
 export function generateDataset(opts: SeedOptions = {}): Dataset {
@@ -265,7 +267,8 @@ export function generateDataset(opts: SeedOptions = {}): Dataset {
         stageId: oppStage.id,
         value: program.fee,
         probability: oppStage.probability,
-        expectedCloseDate: iso(between(now, new Date(now.getTime() + 120 * DAY_MS))),
+        // Some open applications are already past their expected decision date.
+        expectedCloseDate: iso(startOfLocalDay(between(new Date(now.getTime() - 20 * DAY_MS), new Date(now.getTime() + 120 * DAY_MS)))),
         ownerId: owner.id,
         lostReason: oppStage.type === "LOST" ? f.helpers.arrayElement(LOST_REASONS) : null,
         createdAt: iso(oppCreated),

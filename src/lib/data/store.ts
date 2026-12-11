@@ -1,7 +1,7 @@
 import { Dataset } from "../types";
 
-/** Bump when the dataset shape changes; older saved data is then regenerated. */
-export const DATA_VERSION = 3;
+/** Bump when the dataset shape or the sample data changes; older saved data is then regenerated. */
+export const DATA_VERSION = 4;
 
 export interface StoredDataset {
   version: number;

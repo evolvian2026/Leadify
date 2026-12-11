@@ -249,6 +249,35 @@ export type TaskInputRaw = z.input<typeof TaskInput>;
 export const TaskPatch = TaskInput.omit({ leadId: true }).partial();
 export type TaskPatch = z.infer<typeof TaskPatch>;
 
+/** Common reasons an application is lost; users can also type their own. */
+export const LOST_REASONS = ["Chose another institute", "Fee too high", "Not eligible", "Deferred to next year", "No response"] as const;
+
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date");
+
+/** Fields a user sets when starting an application. */
+export const OpportunityInput = z.object({
+  leadId: z.string().min(1, "Choose a student"),
+  programId: z.string().min(1, "Choose a programme"),
+  /** Fee in INR; defaults to the programme fee. */
+  value: z.number({ error: "Enter the fee" }).int("Use whole rupees").nonnegative("The fee can't be negative").max(100_000_000, "That fee looks too high").optional(),
+  /** Expected decision date, YYYY-MM-DD. */
+  expectedCloseDate: dateOnly,
+  ownerId: z.string().optional(),
+});
+export type OpportunityInputRaw = z.input<typeof OpportunityInput>;
+
+/** Fields a user can change on an application (stage changes go through moveOpportunity). */
+export const OpportunityPatch = z
+  .object({
+    programId: z.string().min(1, "Choose a programme"),
+    value: z.number({ error: "Enter the fee" }).int("Use whole rupees").nonnegative("The fee can't be negative").max(100_000_000, "That fee looks too high"),
+    probability: z.number({ error: "Enter a probability" }).int().min(0, "Use 0 to 100").max(100, "Use 0 to 100"),
+    expectedCloseDate: dateOnly,
+    ownerId: z.string(),
+  })
+  .partial();
+export type OpportunityPatch = z.infer<typeof OpportunityPatch>;
+
 /** One field's change on a lead, for the History tab. Values are stored raw (ids, not names). */
 export const FieldChange = z.object({
   id: z.string(),
