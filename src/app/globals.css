@@ -16,3 +16,33 @@
 body {
   @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
 }
+
+/* Chart roles (validated categorical slots 1–3; dark steps chosen for the dark surface). */
+:root {
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-muted: #a3a3a3;
+  --viz-track: #e3effd;
+  --viz-grid: #e7e7e7;
+  --viz-axis: #c2c2c2;
+  --viz-ink: #191919;
+  --viz-ink-2: #666666;
+  --viz-surface: #ffffff;
+  --viz-up: #006c10;
+  --viz-down: #c22b2c;
+}
+:root.dark {
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-muted: #6b6b6b;
+  --viz-track: #1d2a3d;
+  --viz-grid: #303030;
+  --viz-axis: #474747;
+  --viz-ink: #efefef;
+  --viz-ink-2: #9c9c9c;
+  --viz-surface: #18181b;
+  --viz-up: #53c556;
+  --viz-down: #f07a7b;
+}
