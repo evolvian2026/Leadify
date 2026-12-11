@@ -7,6 +7,7 @@ import { CalendarDays, ChevronLeft, ListPlus, Mail, Pencil, Phone, StickyNote, T
 import { ActivityComposer, type ComposerHandle, type LoggableType } from "@/components/lead/activity-composer";
 import { ApplicationsPanel } from "@/components/lead/applications-panel";
 import { HistoryPanel } from "@/components/lead/history-panel";
+import { formatValue } from "@/lib/custom-fields";
 import { TASK_TYPE_LABELS } from "@/components/lead/task-meta";
 import { TasksPanel, type TasksHandle } from "@/components/lead/tasks-panel";
 import { Timeline } from "@/components/lead/timeline";
@@ -54,7 +55,7 @@ function LeadView() {
   const data = useAsync(async () => {
     const lead = await repo.getLead(id);
     if (!lead) return { lead: null } as const;
-    const [stages, programs, oppStages, activities, tasks, opportunities, changes] = await Promise.all([
+    const [stages, programs, oppStages, activities, tasks, opportunities, changes, settings] = await Promise.all([
       repo.listStages(),
       repo.listPrograms(),
       repo.listOpportunityStages(),
@@ -62,8 +63,9 @@ function LeadView() {
       repo.listTasks({ leadId: id }),
       repo.listOpportunities({ leadId: id }),
       repo.listFieldChanges(id),
+      repo.getSettings(),
     ]);
-    return { lead, stages, programs, oppStages, activities, tasks, opportunities, changes };
+    return { lead, stages, programs, oppStages, activities, tasks, opportunities, changes, fields: settings.customFields };
   }, [repo, id, version]);
 
   if (!data) return <p className="text-sm text-zinc-500" role="status">Loading…</p>;
@@ -75,7 +77,7 @@ function LeadView() {
       </>
     );
   }
-  const { lead, stages, programs, oppStages, activities, tasks, opportunities, changes } = data;
+  const { lead, stages, programs, oppStages, activities, tasks, opportunities, changes, fields } = data;
   const userMap = new Map(users.map((u) => [u.id, u]));
   const stageMap = new Map(stages.map((s) => [s.id, s]));
   const programMap = new Map(programs.map((p) => [p.id, p]));
@@ -111,6 +113,7 @@ function LeadView() {
     ["Owner", owner?.name ?? <span className="text-zinc-400 italic">Unassigned</span>],
     ["Created", formatDate(lead.createdAt)],
     ["Last activity", lead.lastActivityAt ? timeAgo(lead.lastActivityAt) : "Never"],
+    ...fields.map((f): [string, React.ReactNode] => [f.label, formatValue(f, lead.customFields[f.id]) || <span className="text-zinc-400">—</span>]),
   ];
 
   const quick: { label: string; icon: typeof Phone; onClick: () => void }[] = [
@@ -279,7 +282,7 @@ function LeadView() {
                 users={userMap}
               />
             )}
-            {tab === "history" && <HistoryPanel lead={lead} changes={changes} users={userMap} stages={stageMap} programs={programMap} />}
+            {tab === "history" && <HistoryPanel lead={lead} changes={changes} users={userMap} stages={stageMap} programs={programMap} fields={fields} />}
           </Tabs>
         </Card>
       </div>

@@ -12,7 +12,8 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { errorMessage, useToast } from "@/components/ui/toast";
 import { assignableUsers } from "@/lib/auth/permissions";
 import type { DuplicateMatch } from "@/lib/data";
-import { LEAD_SOURCES, LeadInput, QUALIFICATIONS, type Lead, type Program, type Stage } from "@/lib/types";
+import { cleanValues } from "@/lib/custom-fields";
+import { LeadInput, QUALIFICATIONS, type CustomField, type Lead, type Program, type Stage } from "@/lib/types";
 
 type FormValues = {
   firstName: string;
@@ -39,10 +40,22 @@ const EMPTY: FormValues = {
   qualification: "Class 12",
   programId: "",
   intake: "",
-  source: "Website",
-  stageId: "stg_new",
+  source: "",
+  stageId: "",
   ownerId: "",
 };
+
+/** Custom field values as edited: text for inputs, booleans for checkboxes. */
+type CustomDraft = Record<string, string | boolean>;
+
+function customFromLead(fields: CustomField[], lead: Lead | null): CustomDraft {
+  const out: CustomDraft = {};
+  for (const f of fields) {
+    const v = lead?.customFields[f.id];
+    out[f.id] = f.type === "CHECKBOX" ? v === true : v === null || v === undefined ? "" : String(v);
+  }
+  return out;
+}
 
 function fromLead(l: Lead): FormValues {
   return {
@@ -106,17 +119,34 @@ function LeadFormDialog({ lead, onClose }: { lead: Lead | null; onClose: () => v
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const [saving, setSaving] = useState(false);
   const [dupes, setDupes] = useState<DuplicateMatch[]>([]);
-  const [refs, setRefs] = useState<{ stages: Stage[]; programs: Program[]; autoAssign: boolean }>({ stages: [], programs: [], autoAssign: false });
+  const [refs, setRefs] = useState<{ stages: Stage[]; programs: Program[]; autoAssign: boolean; sources: string[]; fields: CustomField[] }>({
+    stages: [],
+    programs: [],
+    autoAssign: false,
+    sources: [],
+    fields: [],
+  });
+  const [custom, setCustom] = useState<CustomDraft>({});
+  const [customErrors, setCustomErrors] = useState<Record<string, string>>({});
 
   const repo = session.status === "signedIn" ? session.repo : null;
   const user = session.status === "signedIn" ? session.user : null;
 
   useEffect(() => {
     if (!repo) return;
-    Promise.all([repo.listStages(), repo.listPrograms(), repo.getSettings()]).then(([stages, programs, settings]) =>
-      setRefs({ stages, programs, autoAssign: settings.assignment.enabled }),
-    );
-  }, [repo]);
+    Promise.all([repo.listStages(), repo.listPrograms(), repo.getSettings()]).then(([stages, programs, settings]) => {
+      setRefs({ stages, programs, autoAssign: settings.assignment.enabled, sources: settings.sources, fields: settings.customFields });
+      setCustom(customFromLead(settings.customFields, lead));
+      // New leads start in the first open stage, from the first source unless Website is still offered.
+      if (!lead) {
+        setValues((v) => ({
+          ...v,
+          stageId: v.stageId || (stages.find((s) => s.type === "OPEN")?.id ?? ""),
+          source: v.source || (settings.sources.includes("Website") ? "Website" : (settings.sources[0] ?? "")),
+        }));
+      }
+    });
+  }, [repo, lead]);
 
   // Warn about possible duplicates as email or phone is typed.
   useEffect(() => {
@@ -147,9 +177,15 @@ function LeadFormDialog({ lead, onClose }: { lead: Lead | null; onClose: () => v
       ownerId: canAssign ? values.ownerId || null : (lead?.ownerId ?? user.id),
     };
     const parsed = LeadInput.safeParse(raw);
-    if (!parsed.success) {
+    const cErrors: Record<string, string> = {};
+    for (const f of refs.fields) {
+      const r = cleanValues([f], { [f.id]: custom[f.id] });
+      if (r.errors.length) cErrors[f.id] = r.errors[0];
+    }
+    setCustomErrors(cErrors);
+    if (!parsed.success || Object.keys(cErrors).length) {
       const next: typeof errors = {};
-      for (const issue of parsed.error.issues) {
+      for (const issue of parsed.success ? [] : parsed.error.issues) {
         const k = issue.path[0] as keyof FormValues;
         next[k] ??= issue.message;
       }
@@ -159,7 +195,12 @@ function LeadFormDialog({ lead, onClose }: { lead: Lead | null; onClose: () => v
     setSaving(true);
     try {
       const { qualification, source, ...rest } = raw;
-      const input = { ...rest, qualification: qualification as LeadInput["qualification"], source: source as LeadInput["source"] };
+      const input = {
+        ...rest,
+        qualification: qualification as LeadInput["qualification"],
+        source,
+        customFields: Object.fromEntries(refs.fields.map((f) => [f.id, custom[f.id] ?? (f.type === "CHECKBOX" ? false : "")])),
+      };
       if (lead) {
         await repo.updateLead(lead.id, input);
         toast("Lead updated");
@@ -269,7 +310,7 @@ function LeadFormDialog({ lead, onClose }: { lead: Lead | null; onClose: () => v
         <Field label="Source">
           {(p) => (
             <Select {...p} value={values.source} onChange={set("source")}>
-              {LEAD_SOURCES.map((s) => (
+              {(values.source && !refs.sources.includes(values.source) ? [values.source, ...refs.sources] : refs.sources).map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </Select>
@@ -304,6 +345,50 @@ function LeadFormDialog({ lead, onClose }: { lead: Lead | null; onClose: () => v
             )
           }
         </Field>
+
+        {refs.fields.length > 0 && (
+          <fieldset className="grid gap-4 border-t border-zinc-100 pt-4 sm:col-span-2 sm:grid-cols-2 dark:border-zinc-800">
+            <legend className="sr-only">More details</legend>
+            <p className="-mb-2 text-xs font-medium tracking-wide text-zinc-500 uppercase sm:col-span-2">More details</p>
+            {refs.fields.map((f) =>
+              f.type === "CHECKBOX" ? (
+                <label key={f.id} className="flex items-center gap-2 self-end pb-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-indigo-600"
+                    checked={custom[f.id] === true}
+                    onChange={(e) => setCustom((c) => ({ ...c, [f.id]: e.target.checked }))}
+                  />
+                  {f.label}
+                </label>
+              ) : (
+                <Field key={f.id} label={f.label} error={customErrors[f.id]}>
+                  {(p) =>
+                    f.type === "SELECT" ? (
+                      <Select {...p} value={String(custom[f.id] ?? "")} onChange={(e) => setCustom((c) => ({ ...c, [f.id]: e.target.value }))}>
+                        <option value="">—</option>
+                        {f.options.map((o) => (
+                          <option key={o}>{o}</option>
+                        ))}
+                      </Select>
+                    ) : (
+                      <Input
+                        {...p}
+                        type={f.type === "DATE" ? "date" : "text"}
+                        inputMode={f.type === "NUMBER" ? "decimal" : undefined}
+                        value={String(custom[f.id] ?? "")}
+                        onChange={(e) => {
+                          setCustom((c) => ({ ...c, [f.id]: e.target.value }));
+                          setCustomErrors((er) => ({ ...er, [f.id]: "" }));
+                        }}
+                      />
+                    )
+                  }
+                </Field>
+              ),
+            )}
+          </fieldset>
+        )}
       </form>
     </Dialog>
   );

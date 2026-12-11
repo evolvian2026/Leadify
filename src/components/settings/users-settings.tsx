@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { User } from "@/lib/types";
+import { UserDialog } from "./user-dialog";
 import { useSignedIn } from "@/components/session-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +19,7 @@ export function UsersSettings({ teams, settings, openCounts }: { teams: Team[]; 
   const { users, repo } = useSignedIn();
   const toast = useToast();
   const [limits, setLimits] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<User | "new" | null>(null);
   const teamName = Object.fromEntries(teams.map((t) => [t.id, t.name]));
   const paused = new Set(settings.assignment.pausedUserIds);
 
@@ -47,6 +52,18 @@ export function UsersSettings({ teams, settings, openCounts }: { teams: Team[]; 
 
   return (
     <Card className="overflow-x-auto">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">
+        <div>
+          <h2 className="text-sm font-semibold">Users</h2>
+          <p className="text-xs text-zinc-500">
+            {users.filter((u) => u.active).length} active of {users.length}
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setEditing("new")}>
+          <Plus className="h-4 w-4" aria-hidden /> Add user
+        </Button>
+      </div>
+      {editing && <UserDialog user={editing === "new" ? null : editing} teams={teams} onClose={() => setEditing(null)} />}
       <table className="w-full text-sm">
         <caption className="sr-only">Users</caption>
         <thead className="text-left text-xs text-zinc-500">
@@ -58,6 +75,9 @@ export function UsersSettings({ teams, settings, openCounts }: { teams: Team[]; 
             <th scope="col" className="px-4 py-2 font-medium">Open leads</th>
             <th scope="col" className="px-4 py-2 font-medium">Lead limit</th>
             <th scope="col" className="px-4 py-2 font-medium">Automatic assignment</th>
+            <th scope="col" className="px-4 py-2 font-medium">
+              <span className="sr-only">Edit</span>
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -131,6 +151,11 @@ export function UsersSettings({ teams, settings, openCounts }: { teams: Team[]; 
                   ) : (
                     <span className="text-xs text-zinc-400">—</span>
                   )}
+                </td>
+                <td className="px-2 py-2">
+                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditing(u)} aria-label={`Edit ${u.name}`} title="Edit">
+                    <Pencil className="h-4 w-4" />
+                  </Button>
                 </td>
               </tr>
             );

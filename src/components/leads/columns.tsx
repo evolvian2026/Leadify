@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import type { Lead, LeadFilters, Program, Stage, User } from "@/lib/types";
+import { fieldColumnId, formatValue } from "@/lib/custom-fields";
+import type { CustomField, Lead, LeadFilters, Program, Stage, User } from "@/lib/types";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 
 export interface ColumnContext {
   stages: Map<string, Stage>;
   programs: Map<string, Program>;
   users: Map<string, User>;
+  /** Where new leads start; shown with the brand colour. */
+  firstOpenStageId?: string;
 }
 
 export interface Column {
@@ -30,8 +33,8 @@ function ScoreCell({ value }: { value: number }) {
   );
 }
 
-function stageTone(stage: Stage | undefined) {
-  return stage?.type === "WON" ? "success" : stage?.type === "LOST" ? "danger" : stage?.id === "stg_new" ? "brand" : "neutral";
+function stageTone(stage: Stage | undefined, firstOpen?: string) {
+  return stage?.type === "WON" ? "success" : stage?.type === "LOST" ? "danger" : stage && stage.id === firstOpen ? "brand" : "neutral";
 }
 
 const muted = <span className="text-zinc-400">—</span>;
@@ -45,7 +48,7 @@ export const COLUMNS: Column[] = [
     label: "Stage",
     render: (l, c) => {
       const s = c.stages.get(l.stageId);
-      return <Badge tone={stageTone(s)}>{s?.name ?? "—"}</Badge>;
+      return <Badge tone={stageTone(s, c.firstOpenStageId)}>{s?.name ?? "—"}</Badge>;
     },
   },
   {
@@ -74,6 +77,16 @@ export const COLUMNS: Column[] = [
 ];
 
 export const COLUMN_IDS = new Set(COLUMNS.map((c) => c.id));
+
+/** One grid column per custom field, after the built-in ones. */
+export function customColumns(fields: CustomField[]): Column[] {
+  return fields.map((f) => ({
+    id: fieldColumnId(f.id),
+    label: f.label,
+    render: (l) => formatValue(f, l.customFields[f.id]) || muted,
+    className: f.type === "NUMBER" ? "whitespace-nowrap text-right tabular-nums" : "whitespace-nowrap",
+  }));
+}
 
 export function defaultColumns(user: User): string[] {
   const cols = ["phone", "stage", "owner", "program", "source", "quality", "created"];

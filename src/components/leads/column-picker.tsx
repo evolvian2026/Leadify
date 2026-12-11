@@ -4,16 +4,26 @@ import { Columns3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
-import { COLUMNS } from "./columns";
+import type { Column } from "./columns";
 
 /** Choose which columns the grid shows. Order follows the column definitions. */
-export function ColumnPicker({ value, onChange, onReset }: { value: string[]; onChange: (cols: string[]) => void; onReset: () => void }) {
+export function ColumnPicker({
+  columns,
+  value,
+  onChange,
+  onReset,
+}: {
+  columns: Column[];
+  value: string[];
+  onChange: (cols: string[]) => void;
+  onReset: () => void;
+}) {
   const shown = new Set(value);
   const toggle = (id: string) => {
     const next = new Set(shown);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    onChange(COLUMNS.map((c) => c.id).filter((c) => next.has(c)));
+    onChange(columns.map((c) => c.id).filter((c) => next.has(c)));
   };
   return (
     <Popover
@@ -31,12 +41,14 @@ export function ColumnPicker({ value, onChange, onReset }: { value: string[]; on
           <label className="flex items-center gap-2 px-2 py-1.5 text-sm text-zinc-400">
             <Checkbox checked disabled /> Name
           </label>
-          {COLUMNS.map((c) => (
+          <div className="max-h-80 overflow-y-auto">
+          {columns.map((c) => (
             <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
               <Checkbox checked={shown.has(c.id)} onChange={() => toggle(c.id)} />
               {c.label}
             </label>
           ))}
+          </div>
           <div className="mt-1 border-t border-zinc-100 pt-1 dark:border-zinc-800">
             <button
               type="button"

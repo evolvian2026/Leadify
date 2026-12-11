@@ -7,15 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { errorMessage, useToast } from "@/components/ui/toast";
 import { pickCounsellor, ROUTING_FIELD_LABELS, teamCounsellors } from "@/lib/assignment";
-import { LEAD_SOURCES, ProgramLevel, QUALIFICATIONS, ROUTING_FIELDS, type AssignmentSettings as Assignment, type RoutingRule, type Team } from "@/lib/types";
+import { ProgramLevel, QUALIFICATIONS, ROUTING_FIELDS, type AssignmentSettings as Assignment, type RoutingRule, type Team } from "@/lib/types";
 import { cn, formatNumber } from "@/lib/utils";
 
 const LEVEL_LABELS: Record<string, string> = { UG: "Undergraduate", PG: "Postgraduate", DIPLOMA: "Diploma", CERTIFICATE: "Certificate" };
-const VALUES: Record<RoutingRule["field"], readonly string[]> = {
-  programLevel: ProgramLevel.options,
-  qualification: QUALIFICATIONS,
-  source: LEAD_SOURCES,
-};
 const SKIP_LABELS = { inactive: "inactive", paused: "paused", full: "at limit" } as const;
 const control = "h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 
@@ -24,7 +19,9 @@ export function AssignmentSettings({
   assignment,
   openCounts,
   unassigned,
+  sources,
 }: {
+  sources: string[];
   teams: Team[];
   assignment: Assignment;
   openCounts: Map<string, number>;
@@ -32,6 +29,7 @@ export function AssignmentSettings({
   unassigned: string[];
 }) {
   const { repo, users } = useSignedIn();
+  const VALUES: Record<RoutingRule["field"], readonly string[]> = { programLevel: ProgramLevel.options, qualification: QUALIFICATIONS, source: sources };
   const toast = useToast();
   const [draft, setDraft] = useState(() => structuredClone(assignment));
   const [saving, setSaving] = useState(false);
@@ -170,7 +168,7 @@ export function AssignmentSettings({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => set({ rules: [...draft.rules, { id: `rule_${Date.now().toString(36)}`, field: "source", value: LEAD_SOURCES[0], teamId: teams[0].id }] })}
+            onClick={() => set({ rules: [...draft.rules, { id: `rule_${Date.now().toString(36)}`, field: "source", value: sources[0], teamId: teams[0].id }] })}
           >
             <Plus className="h-4 w-4" aria-hidden /> Add rule
           </Button>

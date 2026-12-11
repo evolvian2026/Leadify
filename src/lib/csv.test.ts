@@ -66,4 +66,32 @@ describe("lead import mapping", () => {
     expect(errors).toEqual([]);
     expect(valid).toHaveLength(20);
   });
+
+  it("exports, maps and validates custom fields", () => {
+    const fields = [
+      { id: "f_board", label: "School board", type: "SELECT" as const, options: ["CBSE", "ICSE", "State"], showInGrid: true },
+      { id: "f_marks", label: "Class 12 marks", type: "NUMBER" as const, options: [], showInGrid: true },
+      { id: "f_hostel", label: "Needs hostel", type: "CHECKBOX" as const, options: [], showInGrid: false },
+    ];
+    const fctx = { ...ctx, sources: ["Website", "Referral", "Radio"], fields };
+    const lead = { ...data.leads[0], customFields: { f_board: "ICSE", f_marks: 91.5, f_hostel: true } };
+    const rows = leadsToRows([lead], fctx);
+    expect(rows[0]).toEqual(expect.arrayContaining(["School board", "Class 12 marks", "Needs hostel"]));
+    expect(rows[1]).toEqual(expect.arrayContaining(["ICSE", "91.5", "Yes"]));
+
+    const mapping = autoMap(["Name", "Email", "Source", "school board", "Class 12 Marks", "Needs hostel"], fields);
+    expect(mapping.slice(3)).toEqual(["cf:f_board", "cf:f_marks", "cf:f_hostel"]);
+    const { valid, errors } = rowsToInputs(
+      [
+        ["Asha Rao", "asha@example.com", "radio", "cbse", "88", "no"],
+        ["Ravi Kumar", "ravi@example.com", "Website", "IB", "lots", "maybe"],
+      ],
+      mapping,
+      fctx,
+    );
+    expect(valid).toHaveLength(1);
+    expect(valid[0].input).toMatchObject({ source: "Radio", customFields: { f_board: "CBSE", f_marks: 88, f_hostel: false } });
+    expect(errors[0].message).toMatch(/School board/);
+    expect(errors[0].message).toMatch(/Class 12 marks/);
+  });
 });

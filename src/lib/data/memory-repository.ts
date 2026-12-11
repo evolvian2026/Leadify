@@ -1,9 +1,9 @@
 import { openLeadCounts, pickCounsellor, routeTeam } from "../assignment";
+import { cleanValues } from "../custom-fields";
 import { engagementScore, qualityScore } from "../scoring";
 import {
   ActivityInput,
   AssignmentSettings,
-  LEAD_SOURCES,
   ProgramLevel,
   QUALIFICATIONS,
   ScoringSettings,
@@ -20,9 +20,15 @@ import {
   type LeadInputRaw,
   type Opportunity,
   type OpportunityInputRaw,
+  type CustomField,
+  type OpportunityStage,
+  type Program,
   type SavedView,
+  type Stage,
   type Task,
   type TaskInputRaw,
+  type Team,
+  type User,
 } from "../types";
 import {
   NotFoundError,
@@ -35,6 +41,13 @@ import {
   type Page,
   type Repository,
   type SavedViewInput,
+  type CustomFieldDraft,
+  type ProgramDraft,
+  type Reassign,
+  type SourceDraft,
+  type StageDraft,
+  type TeamDraft,
+  type UserDraft,
 } from "./repository";
 
 const DAY_MS = 86_400_000;
@@ -106,11 +119,12 @@ export class MemoryRepository implements Repository {
 
   // --- Reads -----------------------------------------------------------------
 
+  // Copies, so screens notice when an admin edits a user or team.
   async listUsers() {
-    return [...this.data.users];
+    return this.data.users.map((u) => ({ ...u }));
   }
   async listTeams() {
-    return [...this.data.teams];
+    return this.data.teams.map((t) => ({ ...t }));
   }
   async listStages() {
     return [...this.data.stages].sort((a, b) => a.order - b.order);
@@ -211,7 +225,10 @@ export class MemoryRepository implements Repository {
 
   // --- Lead writes -------------------------------------------------------------
 
-  private assertRefs(input: { stageId?: string; ownerId?: string | null; programId?: string | null }) {
+  private assertRefs(input: { stageId?: string; ownerId?: string | null; programId?: string | null; source?: string }) {
+    if (input.source !== undefined && !this.data.settings.sources.includes(input.source)) {
+      throw new RangeError(`“${input.source}” isn't one of the lead sources`);
+    }
     if (input.stageId !== undefined && !this.data.stages.some((s) => s.id === input.stageId)) {
       throw new NotFoundError(`Unknown stage ${input.stageId}`);
     }
@@ -259,6 +276,20 @@ export class MemoryRepository implements Repository {
         changedAt: at,
       });
     }
+    for (const f of this.data.settings.customFields) {
+      const from = before.customFields[f.id] ?? null;
+      const to = after.customFields[f.id] ?? null;
+      if (from === to || (f.type === "CHECKBOX" && !from && !to)) continue;
+      this.data.fieldChanges.push({
+        id: newId("chg"),
+        leadId: after.id,
+        field: `cf:${f.id}`,
+        from: typeof from === "boolean" ? (from ? "Yes" : "No") : from,
+        to: typeof to === "boolean" ? (to ? "Yes" : "No") : to,
+        changedById: requireActor(actor).userId,
+        changedAt: at,
+      });
+    }
     if (before.stageId !== after.stageId) {
       this.log(after.id, "STAGE_CHANGE", `Stage changed from ${this.stageName(before.stageId)} to ${this.stageName(after.stageId)}`, actor, at);
     }
@@ -267,13 +298,28 @@ export class MemoryRepository implements Repository {
     }
   }
 
+  /** New leads start in the first open stage. */
+  private defaultStageId() {
+    return [...this.data.stages].filter((s) => s.type === "OPEN").sort((a, b) => a.order - b.order)[0].id;
+  }
+
+  /** Checks custom field values against their definitions; throws with every problem found. */
+  private cleanCustom(values: Record<string, unknown> | undefined, base: Lead["customFields"] = {}): Lead["customFields"] {
+    if (!values) return base;
+    const { values: clean, errors } = cleanValues(this.data.settings.customFields, values);
+    if (errors.length) throw new RangeError(errors.join("; "));
+    return { ...base, ...clean };
+  }
+
   private buildLead(input: LeadInput, at: string): Lead {
+    const { customFields, stageId, ...rest } = input;
     const lead: Lead = {
       id: newId("lead"),
-      ...input,
+      ...rest,
+      stageId: stageId ?? this.defaultStageId(),
       qualityScore: 0,
       engagementScore: 0,
-      customFields: {},
+      customFields: this.cleanCustom(customFields),
       createdAt: at,
       updatedAt: at,
       lastActivityAt: null,
@@ -301,11 +347,21 @@ export class MemoryRepository implements Repository {
     const { id: _id, qualityScore: _q, engagementScore: _e, customFields: _c, createdAt: _ca, updatedAt: _u, lastActivityAt: _la, ...current } =
       existing;
     void [_id, _q, _e, _c, _ca, _u, _la];
-    const input = LeadInput.parse({ ...current, ...patch });
-    // Only check the owner if it changes: a lead may still belong to someone since deactivated.
-    this.assertRefs({ ...input, ownerId: input.ownerId === existing.ownerId ? undefined : input.ownerId });
+    const { customFields, ...input } = LeadInput.parse({ ...current, ...patch, customFields: patch.customFields });
+    // Only check the owner and source if they change: a lead may keep a since-deactivated owner or a since-removed source.
+    this.assertRefs({
+      ...input,
+      ownerId: input.ownerId === existing.ownerId ? undefined : input.ownerId,
+      source: input.source === existing.source ? undefined : input.source,
+    });
     const at = new Date().toISOString();
-    const updated: Lead = { ...existing, ...input, updatedAt: at };
+    const updated: Lead = {
+      ...existing,
+      ...input,
+      stageId: input.stageId ?? existing.stageId,
+      customFields: this.cleanCustom(customFields, existing.customFields),
+      updatedAt: at,
+    };
     updated.qualityScore = qualityScore(updated, this.data.settings.scoring.quality);
     this.logChanges(existing, updated, actor, at);
     Object.assign(existing, updated);
@@ -348,6 +404,7 @@ export class MemoryRepository implements Repository {
     const at = new Date().toISOString();
     const inputs = raws.map((r) => LeadInput.parse(r));
     inputs.forEach((i) => this.assertRefs(i));
+    inputs.forEach((i) => this.cleanCustom(i.customFields));
     const created = inputs.map((i) => this.buildLead(i, at));
     for (const lead of created) {
       this.data.leads.push(lead);
@@ -592,7 +649,11 @@ export class MemoryRepository implements Repository {
   async updateAssignmentSettings(raw: AssignmentSettingsPatch) {
     const patch = AssignmentSettings.omit({ lastAssigned: true }).partial().parse(raw);
     const teamIds = new Set(this.data.teams.map((t) => t.id));
-    const allowed: Record<string, readonly string[]> = { programLevel: ProgramLevel.options, qualification: QUALIFICATIONS, source: LEAD_SOURCES };
+    const allowed: Record<string, readonly string[]> = {
+      programLevel: ProgramLevel.options,
+      qualification: QUALIFICATIONS,
+      source: this.data.settings.sources,
+    };
     for (const r of patch.rules ?? []) {
       if (!teamIds.has(r.teamId)) throw new NotFoundError(`Unknown team ${r.teamId}`);
       if (!allowed[r.field].includes(r.value)) throw new RangeError(`"${r.value}" isn't a valid value for this rule`);
@@ -686,6 +747,240 @@ export class MemoryRepository implements Repository {
   }
 
   // --- Saved views -------------------------------------------------------------
+
+  // --- Admin settings ------------------------------------------------------------
+
+  async saveUser(draft: UserDraft, actor?: Actor): Promise<User> {
+    const name = draft.name.trim();
+    const email = draft.email.trim().toLowerCase();
+    if (!name || name.length > 80) throw new RangeError("Add a name of up to 80 characters");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new RangeError("Enter a valid email");
+    if (this.data.users.some((u) => u.id !== draft.id && u.email.toLowerCase() === email)) throw new RangeError("Another user already has this email");
+    const teamId = draft.role === "ADMIN" ? null : draft.teamId;
+    if (draft.role !== "ADMIN" && !this.data.teams.some((t) => t.id === teamId)) throw new RangeError("Choose a team for managers and counsellors");
+
+    const existing = draft.id ? this.data.users.find((u) => u.id === draft.id) : undefined;
+    if (draft.id && !existing) throw new NotFoundError("User not found");
+    if (existing && actor && existing.id === actor.userId) {
+      if (!draft.active) throw new RangeError("You can't deactivate yourself");
+      if (draft.role !== existing.role) throw new RangeError("You can't change your own role");
+    }
+    if (existing?.role === "ADMIN" && existing.active && (draft.role !== "ADMIN" || !draft.active)) {
+      if (this.data.users.filter((u) => u.role === "ADMIN" && u.active).length === 1) throw new RangeError("Keep at least one active admin");
+    }
+    if (existing?.role === "MANAGER" && (draft.role !== "MANAGER" || draft.teamId !== existing.teamId || !draft.active)) {
+      const led = this.data.teams.find((t) => t.managerId === existing.id);
+      if (led) throw new RangeError(`${existing.name} manages ${led.name}. Choose another manager for the team first.`);
+    }
+
+    if (existing) {
+      Object.assign(existing, { name, email, role: draft.role, teamId, active: draft.active });
+      // Someone who stops being a counsellor leaves automatic assignment.
+      if (draft.role !== "REP") {
+        const s = this.data.settings.assignment;
+        s.pausedUserIds = s.pausedUserIds.filter((id) => id !== existing.id);
+      }
+      this.changed();
+      return { ...existing };
+    }
+    const user: User = { id: newId("usr"), name, email, role: draft.role, teamId, active: draft.active, maxOpenLeads: draft.role === "REP" ? 250 : 50 };
+    this.data.users.push(user);
+    this.changed();
+    return { ...user };
+  }
+
+  async saveTeam(draft: TeamDraft): Promise<Team> {
+    const name = draft.name.trim();
+    if (!name || name.length > 60) throw new RangeError("Add a team name of up to 60 characters");
+    if (this.data.teams.some((t) => t.id !== draft.id && t.name.toLowerCase() === name.toLowerCase())) throw new RangeError("Another team has this name");
+    const manager = this.data.users.find((u) => u.id === draft.managerId);
+    if (!manager || manager.role !== "MANAGER" || !manager.active) throw new RangeError("Choose an active manager");
+    const other = this.data.teams.find((t) => t.id !== draft.id && t.managerId === manager.id);
+    if (other) throw new RangeError(`${manager.name} already manages ${other.name}`);
+    let team = draft.id ? this.data.teams.find((t) => t.id === draft.id) : undefined;
+    if (draft.id && !team) throw new NotFoundError("Team not found");
+    if (team) Object.assign(team, { name, managerId: manager.id });
+    else {
+      team = { id: newId("team"), name, managerId: manager.id };
+      this.data.teams.push(team);
+    }
+    manager.teamId = team.id;
+    this.changed();
+    return { ...team };
+  }
+
+  /** Shared checks for lead and application stage lists. Returns the stages in their new order. */
+  private planStages<T extends Stage>(current: T[], drafts: StageDraft[], reassign: Reassign, prefix: string, build: (d: StageDraft, prev: T | undefined) => T): T[] {
+    const byId = new Map(current.map((s) => [s.id, s]));
+    const names = new Set<string>();
+    for (const d of drafts) {
+      const n = d.name.trim();
+      if (!n || n.length > 40) throw new RangeError("Stage names need 1 to 40 characters");
+      if (names.has(n.toLowerCase())) throw new RangeError(`Two stages are called “${n}”`);
+      names.add(n.toLowerCase());
+      if (d.id && !byId.has(d.id)) throw new NotFoundError(`Unknown stage ${d.id}`);
+    }
+    const kept = new Set(drafts.filter((d) => d.id).map((d) => d.id!));
+    for (const s of current) if (s.type !== "OPEN" && !kept.has(s.id)) throw new RangeError(`The ${s.type === "WON" ? "won" : "lost"} stage can't be removed`);
+    const opens = drafts.filter((d) => !d.id || byId.get(d.id)!.type === "OPEN");
+    if (!opens.length) throw new RangeError("Keep at least one open stage");
+    for (const s of current) {
+      if (kept.has(s.id)) continue;
+      const to = reassign[s.id];
+      if (to !== undefined && !kept.has(to)) throw new RangeError(`Choose a kept stage for records in ${s.name}`);
+    }
+    const ends = drafts.filter((d) => d.id && byId.get(d.id)!.type !== "OPEN").sort((a, b) => (byId.get(a.id!)!.type === "WON" ? -1 : 1) - (byId.get(b.id!)!.type === "WON" ? -1 : 1));
+    return [...opens, ...ends].map((d, i) => {
+      const prev = d.id ? byId.get(d.id) : undefined;
+      return { ...build({ ...d, id: d.id ?? newId(prefix), name: d.name.trim() }, prev), order: i + 1 };
+    });
+  }
+
+  async updateStages(drafts: StageDraft[], reassign: Reassign): Promise<Stage[]> {
+    const next = this.planStages(this.data.stages, drafts, reassign, "stg", (d, prev) => ({ id: d.id!, name: d.name, order: 0, type: prev?.type ?? "OPEN" }));
+    const ids = new Set(next.map((s) => s.id));
+    const removed = this.data.stages.filter((s) => !ids.has(s.id));
+    for (const s of removed) {
+      const inUse = this.data.leads.some((l) => l.stageId === s.id);
+      if (inUse && !reassign[s.id]) throw new RangeError(`Choose where the leads in ${s.name} go`);
+    }
+    for (const l of this.data.leads) if (reassign[l.stageId] && !ids.has(l.stageId)) l.stageId = reassign[l.stageId];
+    for (const v of this.data.savedViews) {
+      if (v.filters.stageIds) v.filters.stageIds = [...new Set(v.filters.stageIds.map((id) => (ids.has(id) ? id : reassign[id])).filter(Boolean))];
+    }
+    this.data.stages = next;
+    this.changed();
+    return this.listStages();
+  }
+
+  async updateOpportunityStages(drafts: StageDraft[], reassign: Reassign): Promise<OpportunityStage[]> {
+    for (const d of drafts) {
+      if (d.probability !== undefined && (!Number.isInteger(d.probability) || d.probability < 1 || d.probability > 99)) {
+        throw new RangeError("Open stage probabilities need to be whole numbers from 1 to 99");
+      }
+    }
+    const next = this.planStages(this.data.opportunityStages, drafts, reassign, "ost", (d, prev) => {
+      const type = prev?.type ?? "OPEN";
+      const probability = type === "WON" ? 100 : type === "LOST" ? 0 : (d.probability ?? prev?.probability ?? 50);
+      return { id: d.id!, name: d.name, order: 0, type, probability };
+    });
+    const byId = new Map(next.map((s) => [s.id, s]));
+    for (const s of this.data.opportunityStages) {
+      if (!byId.has(s.id) && this.data.opportunities.some((o) => o.stageId === s.id) && !reassign[s.id]) {
+        throw new RangeError(`Choose where the applications in ${s.name} go`);
+      }
+    }
+    for (const o of this.data.opportunities) {
+      const prev = this.data.opportunityStages.find((s) => s.id === o.stageId);
+      const target = byId.get(o.stageId) ?? byId.get(reassign[o.stageId]);
+      if (!target) continue;
+      // New default probability applies to applications in the stage; moved applications take the new stage's.
+      if (target.id !== o.stageId || prev?.probability !== target.probability) o.probability = target.probability;
+      o.stageId = target.id;
+    }
+    this.data.opportunityStages = next;
+    this.changed();
+    return this.listOpportunityStages();
+  }
+
+  async updatePrograms(drafts: ProgramDraft[]): Promise<Program[]> {
+    const names = new Set<string>();
+    for (const d of drafts) {
+      const n = d.name.trim();
+      if (!n || n.length > 80) throw new RangeError("Programme names need 1 to 80 characters");
+      if (names.has(n.toLowerCase())) throw new RangeError(`Two programmes are called “${n}”`);
+      names.add(n.toLowerCase());
+      if (!ProgramLevel.options.includes(d.level)) throw new RangeError(`Unknown level ${d.level}`);
+      if (!Number.isInteger(d.fee) || d.fee < 0 || d.fee > 100_000_000) throw new RangeError(`Enter a fee in whole rupees for ${n}`);
+      if (d.id && !this.data.programs.some((p) => p.id === d.id)) throw new NotFoundError(`Unknown programme ${d.id}`);
+    }
+    const kept = new Set(drafts.map((d) => d.id).filter(Boolean));
+    for (const p of this.data.programs) {
+      if (kept.has(p.id)) continue;
+      const leads = this.data.leads.filter((l) => l.programId === p.id).length;
+      const apps = this.data.opportunities.filter((o) => o.programId === p.id).length;
+      if (leads || apps) throw new RangeError(`${p.name} can't be removed: ${leads} leads and ${apps} applications use it`);
+    }
+    this.data.programs = drafts.map((d) => ({ id: d.id ?? newId("prg"), name: d.name.trim(), level: d.level, fee: d.fee }));
+    this.changed();
+    return this.listPrograms();
+  }
+
+  async updateSources(drafts: SourceDraft[], reassign: Reassign): Promise<string[]> {
+    const current = this.data.settings.sources;
+    const names = drafts.map((d) => d.name.trim());
+    if (!names.length) throw new RangeError("Keep at least one source");
+    const seen = new Set<string>();
+    for (const n of names) {
+      if (!n || n.length > 60) throw new RangeError("Source names need 1 to 60 characters");
+      if (seen.has(n.toLowerCase())) throw new RangeError(`Two sources are called “${n}”`);
+      seen.add(n.toLowerCase());
+    }
+    for (const d of drafts) if (d.from !== null && !current.includes(d.from)) throw new NotFoundError(`Unknown source ${d.from}`);
+    // Old name → new name, for renamed and removed sources.
+    const map = new Map<string, string>();
+    for (const d of drafts) if (d.from !== null) map.set(d.from, d.name.trim());
+    for (const old of current) {
+      if (map.has(old)) continue;
+      const to = reassign[old];
+      if (to !== undefined && !names.includes(to)) throw new RangeError(`Choose a kept source for leads from ${old}`);
+      if (this.data.leads.some((l) => l.source === old) && to === undefined) throw new RangeError(`Choose where the leads from ${old} go`);
+      if (to !== undefined) map.set(old, to);
+    }
+    for (const l of this.data.leads) {
+      const to = map.get(l.source);
+      if (to !== undefined) l.source = to;
+    }
+    const { assignment, scoring } = this.data.settings;
+    assignment.rules = assignment.rules
+      .map((r) => (r.field === "source" ? { ...r, value: map.get(r.value) ?? r.value } : r))
+      .filter((r) => r.field !== "source" || names.includes(r.value));
+    const points: Record<string, number> = {};
+    for (const n of names) {
+      const from = drafts.find((d) => d.name.trim() === n)?.from;
+      points[n] = (from ? scoring.quality.source[from] : undefined) ?? scoring.quality.source[n] ?? 0;
+    }
+    scoring.quality.source = points;
+    for (const v of this.data.savedViews) {
+      if (v.filters.sources) v.filters.sources = [...new Set(v.filters.sources.map((s) => map.get(s) ?? s).filter((s) => names.includes(s)))];
+    }
+    this.data.settings.sources = names;
+    this.recalculateScores();
+    this.changed();
+    return [...names];
+  }
+
+  async updateCustomFields(drafts: CustomFieldDraft[]): Promise<CustomField[]> {
+    const current = new Map(this.data.settings.customFields.map((f) => [f.id, f]));
+    const labels = new Set<string>();
+    const next: CustomField[] = drafts.map((d) => {
+      const label = d.label.trim();
+      if (!label || label.length > 40) throw new RangeError("Field names need 1 to 40 characters");
+      if (labels.has(label.toLowerCase())) throw new RangeError(`Two fields are called “${label}”`);
+      labels.add(label.toLowerCase());
+      const prev = d.id ? current.get(d.id) : undefined;
+      if (d.id && !prev) throw new NotFoundError(`Unknown field ${d.id}`);
+      if (prev && prev.type !== d.type) throw new RangeError(`The type of ${prev.label} can't change once created`);
+      const options = d.type === "SELECT" ? [...new Set(d.options.map((o) => o.trim()).filter(Boolean))] : [];
+      if (d.type === "SELECT" && !options.length) throw new RangeError(`Add at least one choice for ${label}`);
+      if (options.some((o) => o.length > 60)) throw new RangeError("Choices need 60 characters or fewer");
+      return { id: d.id ?? newId("fld"), label, type: d.type, options, showInGrid: d.showInGrid };
+    });
+    if (next.length > 30) throw new RangeError("Use 30 custom fields or fewer");
+    const byId = new Map(next.map((f) => [f.id, f]));
+    for (const l of this.data.leads) {
+      for (const [id, v] of Object.entries(l.customFields)) {
+        const f = byId.get(id);
+        if (!f || (f.type === "SELECT" && typeof v === "string" && !f.options.includes(v))) delete l.customFields[id];
+      }
+    }
+    for (const v of this.data.savedViews) v.columns = v.columns.filter((c) => !c.startsWith("cf:") || byId.has(c.slice(3)));
+    this.data.settings.customFields = next;
+    this.changed();
+    return structuredClone(next);
+  }
+
+  // --- Saved views ---------------------------------------------------------------
 
   async listSavedViews() {
     return [...this.data.savedViews].sort((a, b) => a.name.localeCompare(b.name));

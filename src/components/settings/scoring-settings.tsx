@@ -7,22 +7,22 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { errorMessage, useToast } from "@/components/ui/toast";
 import { maxQualityScore, qualityScore } from "@/lib/scoring";
-import { DEFAULT_SCORING, LEAD_SOURCES, QUALIFICATIONS, ScoringSettings as Schema, type Lead, type ScoringSettings as Scoring } from "@/lib/types";
+import { DEFAULT_SCORING, QUALIFICATIONS, ScoringSettings as Schema, type Lead, type ScoringSettings as Scoring } from "@/lib/types";
 import { cn, formatNumber } from "@/lib/utils";
 
 /** Numbers are kept as typed text so a half-typed value doesn't jump. */
 type Draft = Record<string, string>;
 const ACTIVITY_TYPES = ["MEETING", "CALL", "EMAIL", "NOTE", "STAGE_CHANGE"] as const;
 
-function toDraft(s: Scoring): Draft {
+function toDraft(s: Scoring, sources: string[]): Draft {
   const d: Draft = { email: String(s.quality.email), phone: String(s.quality.phone), program: String(s.quality.program), windowDays: String(s.engagement.windowDays) };
   for (const q of QUALIFICATIONS) d[`q:${q}`] = String(s.quality.qualification[q]);
-  for (const src of LEAD_SOURCES) d[`s:${src}`] = String(s.quality.source[src]);
+  for (const src of sources) d[`s:${src}`] = String(s.quality.source[src] ?? 0);
   for (const a of ACTIVITY_TYPES) d[`a:${a}`] = String(s.engagement.activity[a]);
   return d;
 }
 
-function fromDraft(d: Draft): Scoring {
+function fromDraft(d: Draft, sources: string[]): Scoring {
   const n = (k: string) => (d[k].trim() === "" ? NaN : Number(d[k]));
   return {
     quality: {
@@ -30,7 +30,7 @@ function fromDraft(d: Draft): Scoring {
       phone: n("phone"),
       program: n("program"),
       qualification: Object.fromEntries(QUALIFICATIONS.map((q) => [q, n(`q:${q}`)])) as Scoring["quality"]["qualification"],
-      source: Object.fromEntries(LEAD_SOURCES.map((s) => [s, n(`s:${s}`)])) as Scoring["quality"]["source"],
+      source: Object.fromEntries(sources.map((s) => [s, n(`s:${s}`)])),
     },
     engagement: {
       activity: { ...Object.fromEntries(ACTIVITY_TYPES.map((a) => [a, n(`a:${a}`)])), SYSTEM: 0 } as Scoring["engagement"]["activity"],
@@ -39,14 +39,14 @@ function fromDraft(d: Draft): Scoring {
   };
 }
 
-export function ScoringSettings({ scoring, leads }: { scoring: Scoring; leads: Lead[] }) {
+export function ScoringSettings({ scoring, leads, sources }: { scoring: Scoring; leads: Lead[]; sources: string[] }) {
   const { repo } = useSignedIn();
   const toast = useToast();
-  const [draft, setDraft] = useState(() => toDraft(scoring));
+  const [draft, setDraft] = useState(() => toDraft(scoring, sources));
   const [saving, setSaving] = useState(false);
-  const saved = toDraft(scoring);
+  const saved = toDraft(scoring, sources);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
-  const parsed = Schema.safeParse(fromDraft(draft));
+  const parsed = Schema.safeParse(fromDraft(draft, sources));
   const errorKeys = new Set(
     parsed.success
       ? []
@@ -121,7 +121,7 @@ export function ScoringSettings({ scoring, leads }: { scoring: Scoring; leads: L
         <Card className="p-4">
           <h2 className="text-sm font-semibold">Quality: lead source</h2>
           <p className="mb-2 text-xs text-zinc-500">Sources that convert better deserve more points.</p>
-          {LEAD_SOURCES.map((s) => num(`s:${s}`, s))}
+          {sources.map((s) => num(`s:${s}`, s))}
         </Card>
         <Card className="p-4">
           <h2 className="text-sm font-semibold">Engagement</h2>
@@ -156,7 +156,7 @@ export function ScoringSettings({ scoring, leads }: { scoring: Scoring; leads: L
 
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-2 bg-zinc-50/90 px-1 py-2 backdrop-blur dark:bg-zinc-950/90">
         {dirty && <span className="mr-auto text-xs text-amber-700 dark:text-amber-300">Unsaved changes</span>}
-        <Button variant="ghost" size="sm" onClick={() => setDraft(toDraft(DEFAULT_SCORING))}>
+        <Button variant="ghost" size="sm" onClick={() => setDraft(toDraft(DEFAULT_SCORING, sources))}>
           Use defaults
         </Button>
         <Button variant="secondary" size="sm" disabled={!dirty || saving} onClick={() => setDraft(saved)}>

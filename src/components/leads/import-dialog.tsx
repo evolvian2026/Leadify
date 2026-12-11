@@ -20,7 +20,8 @@ import {
   type ImportField,
   type ImportRow,
 } from "@/lib/lead-csv";
-import type { Program, Stage } from "@/lib/types";
+import { fieldColumnId } from "@/lib/custom-fields";
+import type { CustomField, Program, Stage } from "@/lib/types";
 import { formatNumber } from "@/lib/utils";
 
 type Step =
@@ -31,7 +32,7 @@ type Step =
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-export function ImportDialog({ open, onClose, refs }: { open: boolean; onClose: () => void; refs: { stages: Stage[]; programs: Program[] } }) {
+export function ImportDialog({ open, onClose, refs }: { open: boolean; onClose: () => void; refs: { stages: Stage[]; programs: Program[]; sources: string[]; fields: CustomField[] } }) {
   const { repo, user, users } = useSignedIn();
   const toast = useToast();
   const [step, setStep] = useState<Step>({ kind: "upload" });
@@ -54,12 +55,12 @@ export function ImportDialog({ open, onClose, refs }: { open: boolean; onClose: 
     if (all.length < 2) return setFileError("The file needs a header row and at least one data row.");
     const [headers, ...rows] = all;
     if (rows.length > MAX_IMPORT_ROWS) return setFileError(`Import up to ${formatNumber(MAX_IMPORT_ROWS)} rows at a time.`);
-    setStep({ kind: "map", fileName: file.name, headers, rows, mapping: autoMap(headers) });
+    setStep({ kind: "map", fileName: file.name, headers, rows, mapping: autoMap(headers, refs.fields) });
   };
 
   const review = async () => {
     if (step.kind !== "map") return;
-    const { valid, errors } = rowsToInputs(step.rows, step.mapping, { programs: refs.programs, stages: refs.stages, users });
+    const { valid, errors } = rowsToInputs(step.rows, step.mapping, { programs: refs.programs, stages: refs.stages, users, sources: refs.sources, fields: refs.fields });
 
     // Duplicates: against existing leads, and within the file itself.
     const allowedOwners = new Set(owners.map((u) => u.id));
@@ -214,7 +215,7 @@ export function ImportDialog({ open, onClose, refs }: { open: boolean; onClose: 
                         value={step.mapping[i]}
                         onChange={(e) => {
                           const mapping = [...step.mapping];
-                          const f = e.target.value as ImportField | "";
+                          const f = e.target.value as ColumnMapping[number];
                           if (f) mapping.forEach((m, j) => m === f && (mapping[j] = "")); // a field maps from one column
                           mapping[i] = f;
                           setStep({ ...step, mapping });
@@ -227,6 +228,15 @@ export function ImportDialog({ open, onClose, refs }: { open: boolean; onClose: 
                             {IMPORT_FIELDS[f]}
                           </option>
                         ))}
+                        {refs.fields.length > 0 && (
+                          <optgroup label="Custom fields">
+                            {refs.fields.map((f) => (
+                              <option key={f.id} value={fieldColumnId(f.id)}>
+                                {f.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
                       </Select>
                     </td>
                   </tr>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Pencil, Plus, Upload } from "lucide-react";
 import { BulkBar } from "@/components/leads/bulk-bar";
 import { ColumnPicker } from "@/components/leads/column-picker";
-import { builtInViews, COLUMN_IDS, COLUMNS, type ColumnContext, type ViewDefinition } from "@/components/leads/columns";
+import { builtInViews, COLUMN_IDS, COLUMNS, customColumns, type ColumnContext, type ViewDefinition } from "@/components/leads/columns";
 import { FiltersBar, UNASSIGNED, type FilterOptions } from "@/components/leads/filters-bar";
 import { ImportDialog } from "@/components/leads/import-dialog";
 import { useLeadForm } from "@/components/leads/lead-form";
@@ -21,7 +21,8 @@ import { assignableUsers, can } from "@/lib/auth/permissions";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import type { LeadQuery } from "@/lib/data";
 import { leadsToRows } from "@/lib/lead-csv";
-import { LEAD_SOURCES, QUALIFICATIONS, type Lead, type LeadFilters, type Program, type SavedView, type Stage } from "@/lib/types";
+import { fieldColumnId } from "@/lib/custom-fields";
+import { QUALIFICATIONS, type CustomField, type Lead, type LeadFilters, type Program, type SavedView, type Stage } from "@/lib/types";
 import { cn, formatNumber, stableJson } from "@/lib/utils";
 
 interface GridState {
@@ -31,6 +32,8 @@ interface GridState {
   sortBy: keyof Lead;
   sortDir: "asc" | "desc";
   pageSize: number;
+  /** Custom fields this user has already been shown, so new ones are added as columns once. */
+  seenFields?: string[];
 }
 
 const PAGE_SIZES = [25, 50, 100];
@@ -41,12 +44,12 @@ function fromView(v: ViewDefinition, pageSize: number): GridState {
   return { viewId: v.id, filters: v.filters, columns: v.columns, sortBy: v.sortBy, sortDir: v.sortDir, pageSize };
 }
 
-function toDefinition(v: SavedView, userId: string): ViewDefinition {
+function toDefinition(v: SavedView, userId: string, fieldColumns: Set<string>): ViewDefinition {
   return {
     id: v.id,
     name: v.name,
     filters: v.filters,
-    columns: v.columns.filter((c) => COLUMN_IDS.has(c)),
+    columns: v.columns.filter((c) => COLUMN_IDS.has(c) || fieldColumns.has(c)),
     sortBy: v.sortBy as keyof Lead,
     sortDir: v.sortDir,
     builtIn: false,
@@ -62,7 +65,7 @@ export default function LeadsPage() {
   const { openCreate, openEdit } = useLeadForm();
   const toast = useToast();
 
-  const [refs, setRefs] = useState<{ stages: Stage[]; programs: Program[] } | null>(null);
+  const [refs, setRefs] = useState<{ stages: Stage[]; programs: Program[]; sources: string[]; fields: CustomField[] } | null>(null);
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
   const [state, setState] = useState<GridState | null>(null);
   const [page, setPage] = useState(1);
@@ -73,15 +76,25 @@ export default function LeadsPage() {
   const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
-    Promise.all([repo.listStages(), repo.listPrograms()]).then(([stages, programs]) => setRefs({ stages, programs }));
-  }, [repo]);
+    Promise.all([repo.listStages(), repo.listPrograms(), repo.getSettings()]).then(([stages, programs, settings]) =>
+      setRefs({ stages, programs, sources: settings.sources, fields: settings.customFields }),
+    );
+  }, [repo, version]);
   useEffect(() => {
     repo.listSavedViews().then(setSavedViews);
   }, [repo, version]);
 
   const openStageIds = useMemo(() => refs?.stages.filter((s) => s.type === "OPEN").map((s) => s.id) ?? [], [refs]);
-  const builtIn = useMemo(() => builtInViews(user, openStageIds), [user, openStageIds]);
-  const userViews = useMemo(() => savedViews.map((v) => toDefinition(v, user.id)), [savedViews, user.id]);
+  const allColumns = useMemo(() => [...COLUMNS, ...customColumns(refs?.fields ?? [])], [refs]);
+  const gridFieldColumns = useMemo(() => (refs?.fields ?? []).filter((f) => f.showInGrid).map((f) => fieldColumnId(f.id)), [refs]);
+  const builtIn = useMemo(
+    () => builtInViews(user, openStageIds).map((v) => ({ ...v, columns: [...v.columns, ...gridFieldColumns] })),
+    [user, openStageIds, gridFieldColumns],
+  );
+  const userViews = useMemo(
+    () => savedViews.map((v) => toDefinition(v, user.id, new Set(allColumns.map((c) => c.id)))),
+    [savedViews, user.id, allColumns],
+  );
   const allViews = useMemo(() => [...builtIn, ...userViews], [builtIn, userViews]);
 
   // Restore the last grid state for this user, or start from "All leads".
@@ -94,8 +107,21 @@ export default function LeadsPage() {
     } catch {
       /* ignore */
     }
-    setState(restored ?? fromView(builtIn[0], 50));
+    setState(restored ?? { ...fromView(builtIn[0], 50), seenFields: refs.fields.map((f) => f.id) });
   }, [refs, state, user.id, builtIn]);
+
+  // Custom fields added since this user last looked: show them once (if the admin asked), and drop columns of removed fields.
+  useEffect(() => {
+    if (!refs || !state) return;
+    const ids = refs.fields.map((f) => f.id);
+    const seen = new Set(state.seenFields ?? []);
+    const fresh = refs.fields.filter((f) => !seen.has(f.id) && f.showInGrid).map((f) => fieldColumnId(f.id));
+    const valid = new Set(allColumns.map((c) => c.id));
+    const columns = [...state.columns.filter((c) => valid.has(c)), ...fresh.filter((c) => !state.columns.includes(c))];
+    if (fresh.length || columns.length !== state.columns.length || ids.some((id) => !seen.has(id))) {
+      setState((s) => (s ? { ...s, columns, seenFields: ids } : s));
+    }
+  }, [refs, state, allColumns]);
 
   useEffect(() => {
     if (state) localStorage.setItem(stateKey(user.id), JSON.stringify(state));
@@ -147,6 +173,7 @@ export default function LeadsPage() {
 
   const owners = assignableUsers(user, users);
   const ctx: ColumnContext = {
+    firstOpenStageId: openStageIds[0],
     stages: new Map(refs.stages.map((s) => [s.id, s])),
     programs: new Map(refs.programs.map((p) => [p.id, p])),
     users: new Map(users.map((u) => [u.id, u])),
@@ -158,7 +185,7 @@ export default function LeadsPage() {
       user.role === "REP"
         ? null
         : [{ value: UNASSIGNED, label: "Unassigned" }, ...owners.map((u) => ({ value: u.id, label: u.name }))],
-    sources: LEAD_SOURCES.map((s) => ({ value: s, label: s })),
+    sources: refs.sources.map((s) => ({ value: s, label: s })),
     programs: refs.programs.map((p) => ({ value: p.id, label: p.name })),
     intakes: intakeValues.map((i) => ({ value: i, label: i })),
     qualifications: QUALIFICATIONS.map((q) => ({ value: q, label: q })),
@@ -167,7 +194,7 @@ export default function LeadsPage() {
   const rows = result?.rows ?? [];
   const total = result?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / state.pageSize));
-  const visibleColumns = COLUMNS.filter((c) => state.columns.includes(c.id));
+  const visibleColumns = allColumns.filter((c) => state.columns.includes(c.id));
   const pageAllSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const selectionCount = allMatching ? total : selected.size;
 
@@ -265,6 +292,7 @@ export default function LeadsPage() {
           }}
         />
         <ColumnPicker
+          columns={allColumns}
           value={state.columns}
           onChange={(columns) => update({ columns }, false)}
           onReset={() => update({ columns: activeView?.columns ?? builtIn[0].columns }, false)}

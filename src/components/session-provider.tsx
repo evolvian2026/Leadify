@@ -56,6 +56,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => base?.subscribe(() => setVersion((v) => v + 1)), [base]);
 
+  // Admins can edit users and teams, so refresh them after changes.
+  useEffect(() => {
+    if (!base || version === 0) return;
+    let cancelled = false;
+    Promise.all([base.listUsers(), base.listTeams()]).then(([u, t]) => {
+      if (cancelled) return;
+      setUsers(u);
+      setTeams(t);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [base, version]);
+
   const signIn = useCallback(
     (id: string) => {
       if (!users.find((x) => x.id === id)?.active) return;
@@ -70,7 +84,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUserId(null);
   }, []);
 
-  const user = users.find((u) => u.id === userId);
+  const found = users.find((u) => u.id === userId);
+  // Keep the same user (and scoped repository) until something about them really changes.
+  const userKey = found ? JSON.stringify(found) : "";
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const user = useMemo(() => found, [userKey]);
   const repo = useMemo(() => (base && user ? new ScopedRepository(base, user) : null), [base, user]);
 
   const value = useMemo<SessionContext>(() => {

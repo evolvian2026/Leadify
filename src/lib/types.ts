@@ -47,6 +47,7 @@ export const Program = z.object({
 });
 export type Program = z.infer<typeof Program>;
 
+/** The sources new installs start with; admins can rename, add and remove sources in Settings. */
 export const LEAD_SOURCES = [
   "Website",
   "Google Ads",
@@ -58,12 +59,32 @@ export const LEAD_SOURCES = [
   "Walk-in",
   "School Partnership",
 ] as const;
-export const LeadSource = z.enum(LEAD_SOURCES);
+export const LeadSource = z.string().trim().min(1, "Choose a source").max(60, "Use 60 characters or fewer");
 export type LeadSource = z.infer<typeof LeadSource>;
 
 export const QUALIFICATIONS = ["Class 12", "Diploma", "Graduate", "Postgraduate", "Working Professional"] as const;
 export const Qualification = z.enum(QUALIFICATIONS);
 export type Qualification = z.infer<typeof Qualification>;
+
+/** A value of an admin-defined field. Dates are stored as YYYY-MM-DD. */
+export const CustomValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+export type CustomValue = z.infer<typeof CustomValue>;
+
+export const CUSTOM_FIELD_TYPES = ["TEXT", "NUMBER", "DATE", "SELECT", "CHECKBOX"] as const;
+export const CustomFieldType = z.enum(CUSTOM_FIELD_TYPES);
+export type CustomFieldType = z.infer<typeof CustomFieldType>;
+
+/** An admin-defined lead field. */
+export const CustomField = z.object({
+  id: z.string(),
+  label: z.string().trim().min(1, "Add a name").max(40, "Use 40 characters or fewer"),
+  type: CustomFieldType,
+  /** Choices for SELECT fields. */
+  options: z.array(z.string().trim().min(1).max(60)).default([]),
+  /** New fields show up as a column in everyone's lead grid once. */
+  showInGrid: z.boolean().default(true),
+});
+export type CustomField = z.infer<typeof CustomField>;
 
 /** A prospective student. */
 export const Lead = z.object({
@@ -83,7 +104,7 @@ export const Lead = z.object({
   ownerId: z.string().nullable(),
   qualityScore: z.number().int().min(0).max(100),
   engagementScore: z.number().int().min(0).max(100),
-  customFields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+  customFields: z.record(z.string(), CustomValue),
   createdAt: z.string(),
   updatedAt: z.string(),
   lastActivityAt: z.string().nullable(),
@@ -178,8 +199,11 @@ export const LeadInput = z
     programId: z.string().nullable().default(null),
     intake: z.string().trim().max(20).default(""),
     source: LeadSource.default("Website"),
-    stageId: z.string().default("stg_new"),
+    /** Defaults to the first open stage. */
+    stageId: z.string().optional(),
     ownerId: z.string().nullable().default(null),
+    /** Values for the admin-defined fields, keyed by field id; checked against the definitions by the repository. */
+    customFields: z.record(z.string(), CustomValue).optional(),
   })
   .refine((l) => l.email || l.phone, { message: "Add an email or a phone number", path: ["email"] });
 export type LeadInput = z.infer<typeof LeadInput>;
@@ -322,7 +346,8 @@ export const ScoringSettings = z.object({
     phone: points,
     program: points,
     qualification: z.record(Qualification, points),
-    source: z.record(LeadSource, points),
+    /** Points per source name; sources without an entry score 0. */
+    source: z.record(z.string(), points),
   }),
   engagement: z.object({
     activity: z.record(ActivityType, points),
@@ -367,9 +392,15 @@ export const DEFAULT_ASSIGNMENT: AssignmentSettings = {
   lastAssigned: {},
 };
 
-export const Settings = z.object({ assignment: AssignmentSettings, scoring: ScoringSettings });
+export const Settings = z.object({
+  assignment: AssignmentSettings,
+  scoring: ScoringSettings,
+  /** Lead sources, in the order pickers show them. */
+  sources: z.array(z.string()).default(() => [...LEAD_SOURCES]),
+  customFields: z.array(CustomField).default([]),
+});
 export type Settings = z.infer<typeof Settings>;
-export const DEFAULT_SETTINGS: Settings = { assignment: DEFAULT_ASSIGNMENT, scoring: DEFAULT_SCORING };
+export const DEFAULT_SETTINGS: Settings = { assignment: DEFAULT_ASSIGNMENT, scoring: DEFAULT_SCORING, sources: [...LEAD_SOURCES], customFields: [] };
 
 export const Dataset = z.object({
   users: z.array(User),

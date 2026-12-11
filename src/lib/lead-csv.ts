@@ -1,9 +1,14 @@
-import { LEAD_SOURCES, LeadInput, QUALIFICATIONS, type Lead, type LeadInputRaw, type Program, type Stage, type User } from "./types";
+import { cleanValue, fieldColumnId, formatValue, isFieldColumn } from "./custom-fields";
+import { LEAD_SOURCES, LeadInput, QUALIFICATIONS, type CustomField, type CustomValue, type Lead, type LeadInputRaw, type Program, type Stage, type User } from "./types";
 
 export interface LeadCsvContext {
   programs: Program[];
   stages: Stage[];
   users: User[];
+  /** Current lead sources; defaults to the built-in list. */
+  sources?: string[];
+  /** Custom fields, exported and importable as extra columns. */
+  fields?: CustomField[];
 }
 
 // --- Export --------------------------------------------------------------------
@@ -30,6 +35,7 @@ export function leadsToRows(leads: Lead[], ctx: LeadCsvContext): (string | numbe
     "Engagement score",
     "Created",
     "Updated",
+    ...(ctx.fields ?? []).map((f) => f.label),
   ];
   return [
     header,
@@ -53,6 +59,7 @@ export function leadsToRows(leads: Lead[], ctx: LeadCsvContext): (string | numbe
         l.engagementScore,
         l.createdAt,
         l.updatedAt,
+        ...(ctx.fields ?? []).map((f) => formatValue(f, l.customFields[f.id])),
       ];
     }),
   ];
@@ -76,8 +83,8 @@ export const IMPORT_FIELDS = {
   ownerEmail: "Owner email",
 } as const;
 export type ImportField = keyof typeof IMPORT_FIELDS;
-/** Column index → field, or "" to skip the column. */
-export type ColumnMapping = (ImportField | "")[];
+/** Column index → field (a built-in one or `cf:<field id>`), or "" to skip the column. */
+export type ColumnMapping = (ImportField | `cf:${string}` | "")[];
 
 const ALIASES: Record<ImportField, string[]> = {
   firstName: ["first name", "firstname", "first", "given name"],
@@ -98,14 +105,15 @@ const ALIASES: Record<ImportField, string[]> = {
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Guesses which field each column holds from its header. Each field is used once. */
-export function autoMap(headers: string[]): ColumnMapping {
-  const used = new Set<ImportField>();
+export function autoMap(headers: string[], fields: CustomField[] = []): ColumnMapping {
+  const used = new Set<string>();
   return headers.map((h) => {
     const n = norm(h);
     const field = (Object.keys(ALIASES) as ImportField[]).find((f) => !used.has(f) && ALIASES[f].some((a) => norm(a) === n));
-    if (!field) return "";
-    used.add(field);
-    return field;
+    const custom = field ? undefined : fields.find((f) => !used.has(fieldColumnId(f.id)) && norm(f.label) === n);
+    const key = field ?? (custom ? fieldColumnId(custom.id) : "");
+    if (key) used.add(key);
+    return key as ColumnMapping[number];
   });
 }
 
@@ -162,7 +170,7 @@ export function rowsToInputs(rows: string[][], mapping: ColumnMapping, ctx: Lead
     }
     const src = get("source");
     if (src) {
-      const match = findBy(LEAD_SOURCES, src, (x) => x);
+      const match = findBy(ctx.sources ?? LEAD_SOURCES, src, (x) => x);
       if (match) raw.source = match;
       else problems.push(`Unknown source “${src}”`);
     }
@@ -180,6 +188,18 @@ export function rowsToInputs(rows: string[][], mapping: ColumnMapping, ctx: Lead
     }
     const intake = get("intake");
     if (intake) raw.intake = intake;
+
+    const custom: Record<string, CustomValue> = {};
+    mapping.forEach((m, idx) => {
+      if (!m || !isFieldColumn(m)) return;
+      const field = ctx.fields?.find((f) => fieldColumnId(f.id) === m);
+      const text = (cells[idx] ?? "").trim();
+      if (!field || !text) return;
+      const r = cleanValue(field, text);
+      if ("error" in r) problems.push(r.error);
+      else custom[field.id] = r.value;
+    });
+    if (Object.keys(custom).length) raw.customFields = custom;
 
     const parsed = LeadInput.safeParse(raw);
     if (!parsed.success) problems.push(...parsed.error.issues.map((iss) => iss.message));

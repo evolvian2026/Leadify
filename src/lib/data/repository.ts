@@ -21,6 +21,7 @@ import type {
   TaskPatch,
   Team,
   User,
+  CustomField,
 } from "../types";
 
 export interface Page<T> {
@@ -66,6 +67,57 @@ export interface SavedViewInput {
 export interface AssignResult {
   assigned: { leadId: string; ownerId: string; teamId: string }[];
   skipped: { leadId: string; reason: string }[];
+}
+
+/** A user as edited in Settings; id null creates one. */
+export interface UserDraft {
+  id: string | null;
+  name: string;
+  email: string;
+  role: User["role"];
+  teamId: string | null;
+  active: boolean;
+}
+
+export interface TeamDraft {
+  id: string | null;
+  name: string;
+  managerId: string;
+}
+
+/**
+ * One stage in an edited stage list; id null adds an open stage.
+ * Won and Lost stages keep their place at the end and can only be renamed.
+ */
+export interface StageDraft {
+  id: string | null;
+  name: string;
+  /** Application stages only: default win probability for open stages. */
+  probability?: number;
+}
+
+/** Where records go when their stage, source or programme is removed: removed key → kept key. */
+export type Reassign = Record<string, string>;
+
+export interface ProgramDraft {
+  id: string | null;
+  name: string;
+  level: Program["level"];
+  fee: number;
+}
+
+/** A lead source in an edited list: `from` is its current name (null for a new one). */
+export interface SourceDraft {
+  from: string | null;
+  name: string;
+}
+
+export interface CustomFieldDraft {
+  id: string | null;
+  label: string;
+  type: CustomField["type"];
+  options: string[];
+  showInGrid: boolean;
 }
 
 /** Assignment settings an admin can change (round-robin position is kept by the system). */
@@ -162,6 +214,20 @@ export interface Repository {
    * With teamId, every lead goes to that team instead of the routed one.
    */
   autoAssign(leadIds: string[], opts?: { teamId?: string }, actor?: Actor): Promise<AssignResult>;
+
+  // Admin settings (all need settings.manage)
+  saveUser(draft: UserDraft, actor?: Actor): Promise<User>;
+  saveTeam(draft: TeamDraft, actor?: Actor): Promise<Team>;
+  /** Replaces the lead stage list. Leads in a removed stage move as `reassign` says. */
+  updateStages(stages: StageDraft[], reassign: Reassign, actor?: Actor): Promise<Stage[]>;
+  /** Replaces the application stage list. Applications in a removed stage move as `reassign` says. */
+  updateOpportunityStages(stages: StageDraft[], reassign: Reassign, actor?: Actor): Promise<OpportunityStage[]>;
+  /** Replaces the programme list. Programmes in use can't be removed. */
+  updatePrograms(programs: ProgramDraft[], actor?: Actor): Promise<Program[]>;
+  /** Replaces the source list; renames carry over to leads, rules and scoring, and leads of removed sources move as `reassign` says (by new name). */
+  updateSources(sources: SourceDraft[], reassign: Reassign, actor?: Actor): Promise<string[]>;
+  /** Replaces the custom field list; values of removed fields and of removed choices are cleared. */
+  updateCustomFields(fields: CustomFieldDraft[], actor?: Actor): Promise<CustomField[]>;
 
   // Saved views
   listSavedViews(): Promise<SavedView[]>;

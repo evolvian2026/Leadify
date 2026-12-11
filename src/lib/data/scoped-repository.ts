@@ -8,6 +8,13 @@ import {
   type LeadQuery,
   type Repository,
   type SavedViewInput,
+  type CustomFieldDraft,
+  type ProgramDraft,
+  type Reassign,
+  type SourceDraft,
+  type StageDraft,
+  type TeamDraft,
+  type UserDraft,
 } from "./repository";
 
 /**
@@ -16,8 +23,6 @@ import {
  * The AWS API will enforce the same rules on the server.
  */
 export class ScopedRepository implements Repository {
-  private scopePromise: Promise<OwnerScope> | null = null;
-
   constructor(
     private readonly inner: Repository,
     readonly viewer: User,
@@ -28,8 +33,8 @@ export class ScopedRepository implements Repository {
   }
 
   private scope(): Promise<OwnerScope> {
-    this.scopePromise ??= this.inner.listUsers().then((users) => ownerScope(this.viewer, users));
-    return this.scopePromise;
+    // Not cached: admins can move counsellors between teams at any time.
+    return this.inner.listUsers().then((users) => ownerScope(this.viewer, users));
   }
 
   private require(action: Action, message: string) {
@@ -309,6 +314,37 @@ export class ScopedRepository implements Repository {
     await this.requireLeads(leadIds);
     const teamId = this.viewer.role === "MANAGER" ? (this.viewer.teamId ?? undefined) : opts.teamId;
     return this.inner.autoAssign(leadIds, teamId ? { teamId } : {}, this.actor);
+  }
+
+  // --- Admin settings ------------------------------------------------------------
+
+  async saveUser(draft: UserDraft) {
+    this.require("settings.manage", "Only admins can change users");
+    return this.inner.saveUser(draft, this.actor);
+  }
+  async saveTeam(draft: TeamDraft) {
+    this.require("settings.manage", "Only admins can change teams");
+    return this.inner.saveTeam(draft, this.actor);
+  }
+  async updateStages(stages: StageDraft[], reassign: Reassign) {
+    this.require("settings.manage", "Only admins can change stages");
+    return this.inner.updateStages(stages, reassign, this.actor);
+  }
+  async updateOpportunityStages(stages: StageDraft[], reassign: Reassign) {
+    this.require("settings.manage", "Only admins can change application stages");
+    return this.inner.updateOpportunityStages(stages, reassign, this.actor);
+  }
+  async updatePrograms(programs: ProgramDraft[]) {
+    this.require("settings.manage", "Only admins can change programmes");
+    return this.inner.updatePrograms(programs, this.actor);
+  }
+  async updateSources(sources: SourceDraft[], reassign: Reassign) {
+    this.require("settings.manage", "Only admins can change lead sources");
+    return this.inner.updateSources(sources, reassign, this.actor);
+  }
+  async updateCustomFields(fields: CustomFieldDraft[]) {
+    this.require("settings.manage", "Only admins can change custom fields");
+    return this.inner.updateCustomFields(fields, this.actor);
   }
 
   // --- Saved views -------------------------------------------------------------

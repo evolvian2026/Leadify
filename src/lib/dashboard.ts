@@ -8,7 +8,6 @@ import type {
   Task,
   User,
 } from "./types";
-import { LEAD_SOURCES } from "./types";
 import { addDays, startOfDay } from "./tasks";
 
 const DAY_MS = 86_400_000;
@@ -350,12 +349,11 @@ export function computeDashboard(
     value: periodLeads.filter((l) => l.stageId === s.id).length,
   }));
 
-  const bySource = LEAD_SOURCES.map((src) => ({
-    id: src,
-    label: src as string,
-    value: periodLeads.filter((l) => l.source === src).length,
-  }))
-    .filter((r) => r.value > 0)
+  // Sources are editable, so group by whatever the leads carry.
+  const sourceCounts = new Map<string, number>();
+  for (const l of periodLeads) sourceCounts.set(l.source, (sourceCounts.get(l.source) ?? 0) + 1);
+  const bySource = [...sourceCounts]
+    .map(([src, value]) => ({ id: src, label: src, value }))
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 
   // Funnel: the period's enquiries, by how far each one got.
