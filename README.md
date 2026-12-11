@@ -6,7 +6,8 @@ applications pipeline and dashboards for counsellors and managers.
 **Live demo:** https://evolvian2026.github.io/Leadify/ (pick any person to sign
 in as; all data stays in your browser).
 
-See [docs/MVP-PLAN.md](docs/MVP-PLAN.md) for the MVP scope and milestones.
+See [docs/MVP-PLAN.md](docs/MVP-PLAN.md) for the MVP scope and milestones, and
+[docs/PHASE-2-PLAN.md](docs/PHASE-2-PLAN.md) for the plan to run it on AWS for real use.
 
 ## Run locally
 
