@@ -132,3 +132,19 @@ describe("updating tasks", () => {
     await expect(as(rep).updateTask(t.id, { dueAt: "soon" })).rejects.toThrow(/due date/);
   });
 });
+
+describe("recent activities", () => {
+  it("lists only activities on visible leads, newest first, with filters", async () => {
+    const { as, rep, teammate, mine, theirs, inner } = setup();
+    await as(rep).logActivity(mine.id, { type: "NOTE", notes: "Mine" });
+    await as(teammate).logActivity(theirs.id, { type: "NOTE", notes: "Theirs" });
+    const recent = await as(rep).listRecentActivities({ limit: 50 });
+    expect(recent[0].notes).toBe("Mine");
+    expect(recent.every((a) => a.leadId !== theirs.id)).toBe(true);
+    expect(recent.map((a) => a.createdAt)).toEqual([...recent.map((a) => a.createdAt)].sort().reverse());
+    const since = new Date(Date.now() - 60_000).toISOString();
+    expect((await as(rep).listRecentActivities({ since, createdById: rep.id })).map((a) => a.notes)).toEqual(["Mine"]);
+    expect((await inner.listRecentActivities({ since })).length).toBe(2);
+    expect((await as(rep).listRecentActivities({ limit: 3 })).length).toBe(3);
+  });
+});

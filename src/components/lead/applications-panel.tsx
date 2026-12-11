@@ -16,7 +16,10 @@ export function ApplicationsPanel({
   stages,
   programs,
   users,
+  compact,
 }: {
+  /** Hide the New application button (the host shows its own). */
+  compact?: boolean;
   lead: Lead;
   opportunities: Opportunity[];
   stages: OpportunityStage[];
@@ -29,11 +32,13 @@ export function ApplicationsPanel({
   const now = new Date();
   return (
     <div>
-      <div className="flex justify-end pb-2">
-        <Button variant="secondary" size="sm" onClick={() => openCreate({ lead })}>
-          <Plus className="h-4 w-4" aria-hidden /> New application
-        </Button>
-      </div>
+      {!compact && (
+        <div className="flex justify-end pb-2">
+          <Button variant="secondary" size="sm" onClick={() => openCreate({ lead })}>
+            <Plus className="h-4 w-4" aria-hidden /> New application
+          </Button>
+        </div>
+      )}
       {!sorted.length ? (
         <p className="py-6 text-center text-sm text-zinc-500">No applications yet.</p>
       ) : (

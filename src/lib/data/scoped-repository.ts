@@ -96,6 +96,23 @@ export class ScopedRepository implements Repository {
     return scope === "ALL" ? tasks : tasks.filter((t) => scope.has(t.assigneeId));
   }
 
+  /** Only activities on leads the viewer can see. */
+  async listRecentActivities(filter: { since?: string; createdById?: string; limit?: number } = {}) {
+    const scope = await this.scope();
+    const rows = await this.inner.listRecentActivities({ ...filter, limit: undefined });
+    const visible = new Map<string, boolean>();
+    const out = [];
+    for (const a of rows) {
+      if (!visible.has(a.leadId)) {
+        const lead = await this.inner.getLead(a.leadId);
+        visible.set(a.leadId, !!lead && inScope(scope, lead.ownerId));
+      }
+      if (visible.get(a.leadId)) out.push(a);
+      if (filter.limit && out.length >= filter.limit) break;
+    }
+    return out;
+  }
+
   async listOpportunities(filter: { ownerId?: string; leadId?: string } = {}) {
     const scope = await this.scope();
     const opps = await this.inner.listOpportunities(filter);

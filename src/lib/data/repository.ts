@@ -96,6 +96,8 @@ export interface Repository {
   listLeads(query?: LeadQuery): Promise<Page<Lead>>;
   getLead(id: string): Promise<Lead | null>;
   listActivities(leadId: string): Promise<Activity[]>;
+  /** Activities across all leads, newest first, optionally since a time and by one user. */
+  listRecentActivities(filter?: { since?: string; createdById?: string; limit?: number }): Promise<Activity[]>;
   listTasks(filter?: { assigneeId?: string; leadId?: string; status?: Task["status"] }): Promise<Task[]>;
   listOpportunities(filter?: { ownerId?: string; leadId?: string }): Promise<Opportunity[]>;
   /** Totals per entity; used by tests and diagnostics. */

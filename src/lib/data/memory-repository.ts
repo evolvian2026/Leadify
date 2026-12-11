@@ -153,6 +153,14 @@ export class MemoryRepository implements Repository {
     return this.leadIndex.get(id) ?? null;
   }
 
+  async listRecentActivities(filter: { since?: string; createdById?: string; limit?: number } = {}) {
+    const since = filter.since ? new Date(filter.since).toISOString() : null;
+    const rows = this.data.activities
+      .filter((a) => (!since || a.createdAt >= since) && (!filter.createdById || a.createdById === filter.createdById))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return filter.limit ? rows.slice(0, filter.limit) : rows;
+  }
+
   async listActivities(leadId: string) {
     return this.data.activities
       .filter((a) => a.leadId === leadId)
