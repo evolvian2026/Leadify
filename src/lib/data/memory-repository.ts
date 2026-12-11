@@ -1,6 +1,12 @@
+import { openLeadCounts, pickCounsellor, routeTeam } from "../assignment";
 import { engagementScore, qualityScore } from "../scoring";
 import {
   ActivityInput,
+  AssignmentSettings,
+  LEAD_SOURCES,
+  ProgramLevel,
+  QUALIFICATIONS,
+  ScoringSettings,
   LeadInput,
   OpportunityInput,
   OpportunityPatch,
@@ -21,6 +27,8 @@ import {
 import {
   NotFoundError,
   type Actor,
+  type AssignResult,
+  type AssignmentSettingsPatch,
   type BulkLeadPatch,
   type DuplicateMatch,
   type LeadQuery,
@@ -270,7 +278,7 @@ export class MemoryRepository implements Repository {
       updatedAt: at,
       lastActivityAt: null,
     };
-    lead.qualityScore = qualityScore(lead);
+    lead.qualityScore = qualityScore(lead, this.data.settings.scoring.quality);
     return lead;
   }
 
@@ -298,7 +306,7 @@ export class MemoryRepository implements Repository {
     this.assertRefs({ ...input, ownerId: input.ownerId === existing.ownerId ? undefined : input.ownerId });
     const at = new Date().toISOString();
     const updated: Lead = { ...existing, ...input, updatedAt: at };
-    updated.qualityScore = qualityScore(updated);
+    updated.qualityScore = qualityScore(updated, this.data.settings.scoring.quality);
     this.logChanges(existing, updated, actor, at);
     Object.assign(existing, updated);
     this.changed();
@@ -375,6 +383,7 @@ export class MemoryRepository implements Repository {
     lead.engagementScore = engagementScore(
       this.data.activities.filter((a) => a.leadId === leadId),
       new Date(),
+      this.data.settings.scoring.engagement,
     );
     this.changed();
     return activity;
@@ -572,6 +581,108 @@ export class MemoryRepository implements Repository {
     }
     this.changed();
     return opp;
+  }
+
+  // --- Assignment and scoring ---------------------------------------------------
+
+  async getSettings() {
+    return structuredClone(this.data.settings);
+  }
+
+  async updateAssignmentSettings(raw: AssignmentSettingsPatch) {
+    const patch = AssignmentSettings.omit({ lastAssigned: true }).partial().parse(raw);
+    const teamIds = new Set(this.data.teams.map((t) => t.id));
+    const allowed: Record<string, readonly string[]> = { programLevel: ProgramLevel.options, qualification: QUALIFICATIONS, source: LEAD_SOURCES };
+    for (const r of patch.rules ?? []) {
+      if (!teamIds.has(r.teamId)) throw new NotFoundError(`Unknown team ${r.teamId}`);
+      if (!allowed[r.field].includes(r.value)) throw new RangeError(`"${r.value}" isn't a valid value for this rule`);
+    }
+    if (patch.defaultTeamId && !teamIds.has(patch.defaultTeamId)) throw new NotFoundError(`Unknown team ${patch.defaultTeamId}`);
+    for (const id of patch.pausedUserIds ?? []) if (!this.data.users.some((u) => u.id === id)) throw new NotFoundError(`Unknown user ${id}`);
+    Object.assign(this.data.settings.assignment, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)));
+    this.changed();
+    return this.getSettings();
+  }
+
+  /** Recalculates every lead's quality and engagement scores; returns how many changed. */
+  recalculateScores(now = new Date()): number {
+    const byLead = new Map<string, Activity[]>();
+    for (const a of this.data.activities) {
+      const list = byLead.get(a.leadId);
+      if (list) list.push(a);
+      else byLead.set(a.leadId, [a]);
+    }
+    const { quality, engagement } = this.data.settings.scoring;
+    let n = 0;
+    for (const lead of this.data.leads) {
+      const q = qualityScore(lead, quality);
+      const e = engagementScore(byLead.get(lead.id) ?? [], now, engagement);
+      if (q !== lead.qualityScore || e !== lead.engagementScore) {
+        lead.qualityScore = q;
+        lead.engagementScore = e;
+        n++;
+      }
+    }
+    return n;
+  }
+
+  async updateScoringSettings(raw: ScoringSettings) {
+    this.data.settings.scoring = ScoringSettings.parse(raw);
+    const updated = this.recalculateScores();
+    this.changed();
+    return { updated };
+  }
+
+  async setUserCapacity(userId: string, maxOpenLeads: number) {
+    const user = this.data.users.find((u) => u.id === userId);
+    if (!user) throw new NotFoundError(`Unknown user ${userId}`);
+    if (!Number.isInteger(maxOpenLeads) || maxOpenLeads < 1 || maxOpenLeads > 5000) throw new RangeError("Use a whole number from 1 to 5000");
+    user.maxOpenLeads = maxOpenLeads;
+    this.changed();
+  }
+
+  async autoAssign(leadIds: string[], opts: { teamId?: string } = {}, actor?: Actor): Promise<AssignResult> {
+    const settings = this.data.settings.assignment;
+    const open = new Set(this.data.stages.filter((s) => s.type === "OPEN").map((s) => s.id));
+    const counts = openLeadCounts(this.data.leads, open);
+    const teamName = (id: string) => this.data.teams.find((t) => t.id === id)?.name ?? id;
+    const method = settings.method === "ROUND_ROBIN" ? "round robin" : "least loaded";
+    const at = new Date().toISOString();
+    const result: AssignResult = { assigned: [], skipped: [] };
+    for (const id of leadIds) {
+      const lead = this.leadIndex.get(id);
+      if (!lead) {
+        result.skipped.push({ leadId: id, reason: "Lead not found" });
+        continue;
+      }
+      if (lead.ownerId) {
+        result.skipped.push({ leadId: id, reason: "Already has an owner" });
+        continue;
+      }
+      const teamId = opts.teamId ?? routeTeam(lead, settings, this.data.programs).teamId;
+      const owner = pickCounsellor(teamId, this.data.users, counts, settings);
+      if (!owner) {
+        result.skipped.push({ leadId: id, reason: `Nobody in ${teamName(teamId)} can take more leads` });
+        continue;
+      }
+      this.data.fieldChanges.push({
+        id: newId("chg"),
+        leadId: id,
+        field: "ownerId",
+        from: null,
+        to: owner.id,
+        changedById: requireActor(actor).userId,
+        changedAt: at,
+      });
+      this.log(id, "SYSTEM", `Assigned to ${owner.name} automatically (${teamName(teamId)}, ${method})`, actor, at);
+      lead.ownerId = owner.id;
+      lead.updatedAt = at;
+      if (open.has(lead.stageId)) counts.set(owner.id, (counts.get(owner.id) ?? 0) + 1);
+      settings.lastAssigned[teamId] = owner.id;
+      result.assigned.push({ leadId: id, ownerId: owner.id, teamId });
+    }
+    if (result.assigned.length) this.changed();
+    return result;
   }
 
   // --- Saved views -------------------------------------------------------------

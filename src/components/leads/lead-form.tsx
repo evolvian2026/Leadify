@@ -106,14 +106,16 @@ function LeadFormDialog({ lead, onClose }: { lead: Lead | null; onClose: () => v
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const [saving, setSaving] = useState(false);
   const [dupes, setDupes] = useState<DuplicateMatch[]>([]);
-  const [refs, setRefs] = useState<{ stages: Stage[]; programs: Program[] }>({ stages: [], programs: [] });
+  const [refs, setRefs] = useState<{ stages: Stage[]; programs: Program[]; autoAssign: boolean }>({ stages: [], programs: [], autoAssign: false });
 
   const repo = session.status === "signedIn" ? session.repo : null;
   const user = session.status === "signedIn" ? session.user : null;
 
   useEffect(() => {
     if (!repo) return;
-    Promise.all([repo.listStages(), repo.listPrograms()]).then(([stages, programs]) => setRefs({ stages, programs }));
+    Promise.all([repo.listStages(), repo.listPrograms(), repo.getSettings()]).then(([stages, programs, settings]) =>
+      setRefs({ stages, programs, autoAssign: settings.assignment.enabled }),
+    );
   }, [repo]);
 
   // Warn about possible duplicates as email or phone is typed.
@@ -288,7 +290,7 @@ function LeadFormDialog({ lead, onClose }: { lead: Lead | null; onClose: () => v
           {(p) =>
             canAssign ? (
               <Select {...p} value={values.ownerId} onChange={set("ownerId")}>
-                <option value="">Unassigned</option>
+                <option value="">{!lead && refs.autoAssign ? "Assign automatically" : "Unassigned"}</option>
                 {owners.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name}

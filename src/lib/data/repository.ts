@@ -12,6 +12,9 @@ import type {
   OpportunityStage,
   Program,
   SavedView,
+  Settings,
+  AssignmentSettings,
+  ScoringSettings,
   Stage,
   Task,
   TaskInputRaw,
@@ -58,6 +61,15 @@ export interface SavedViewInput {
   sortDir: SortDir;
   sharedWithTeam: boolean;
 }
+
+/** Result of automatic assignment. */
+export interface AssignResult {
+  assigned: { leadId: string; ownerId: string; teamId: string }[];
+  skipped: { leadId: string; reason: string }[];
+}
+
+/** Assignment settings an admin can change (round-robin position is kept by the system). */
+export type AssignmentSettingsPatch = Partial<Omit<AssignmentSettings, "lastAssigned">>;
 
 /**
  * Who is making a change; recorded on activities. Optional on the interface
@@ -136,6 +148,20 @@ export interface Repository {
    * stage's default. Lost needs a reason. Winning it marks the lead enrolled.
    */
   moveOpportunity(id: string, stageId: string, opts?: { lostReason?: string }, actor?: Actor): Promise<Opportunity>;
+
+  // Assignment and scoring
+  getSettings(): Promise<Settings>;
+  updateAssignmentSettings(patch: AssignmentSettingsPatch, actor?: Actor): Promise<Settings>;
+  /** Replaces the scoring rules and recalculates every lead's scores; returns how many changed. */
+  updateScoringSettings(scoring: ScoringSettings, actor?: Actor): Promise<{ updated: number }>;
+  /** The most open leads automatic assignment may give this counsellor. */
+  setUserCapacity(userId: string, maxOpenLeads: number, actor?: Actor): Promise<void>;
+  /**
+   * Gives unowned leads to counsellors using the routing rules and the
+   * assignment method. Leads that already have an owner are skipped.
+   * With teamId, every lead goes to that team instead of the routed one.
+   */
+  autoAssign(leadIds: string[], opts?: { teamId?: string }, actor?: Actor): Promise<AssignResult>;
 
   // Saved views
   listSavedViews(): Promise<SavedView[]>;

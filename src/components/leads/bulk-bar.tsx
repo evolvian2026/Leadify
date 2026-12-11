@@ -15,6 +15,7 @@ export function BulkBar({
   canDelete,
   onStage,
   onAssign,
+  onAutoAssign,
   onExport,
   onDelete,
   onClear,
@@ -26,6 +27,8 @@ export function BulkBar({
   canDelete: boolean;
   onStage: (stageId: string) => void;
   onAssign: (ownerId: string | null) => void;
+  /** Assign the unowned leads among the selection using the assignment rules. */
+  onAutoAssign?: () => void;
   onExport: () => void;
   onDelete: () => Promise<void>;
   onClear: () => void;
@@ -60,9 +63,14 @@ export function BulkBar({
           aria-label="Assign selected leads"
           className={select}
           value=""
-          onChange={(e) => e.target.value && onAssign(e.target.value === "__none__" ? null : e.target.value)}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === "__auto__") onAutoAssign?.();
+            else if (v) onAssign(v === "__none__" ? null : v);
+          }}
         >
           <option value="">Assign to…</option>
+          {onAutoAssign && <option value="__auto__">Automatically (unassigned only)</option>}
           <option value="__none__">Unassigned</option>
           {owners.map((u) => (
             <option key={u.id} value={u.id}>

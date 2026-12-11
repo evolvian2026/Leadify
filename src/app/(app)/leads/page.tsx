@@ -284,6 +284,20 @@ export default function LeadsPage() {
             canDelete={can(user, "lead.delete")}
             onStage={(stageId) => bulk("Stage changed", (ids) => repo.bulkUpdateLeads(ids, { stageId }))}
             onAssign={(ownerId) => bulk(ownerId ? "Assigned" : "Unassigned", (ids) => repo.bulkUpdateLeads(ids, { ownerId }))}
+            onAutoAssign={async () => {
+              try {
+                const res = await repo.autoAssign(await selectedIds());
+                const owned = res.skipped.filter((x) => x.reason === "Already has an owner").length;
+                const full = res.skipped.length - owned;
+                const parts = [`Assigned ${formatNumber(res.assigned.length)} ${res.assigned.length === 1 ? "lead" : "leads"} automatically`];
+                if (owned) parts.push(`${formatNumber(owned)} already had an owner`);
+                if (full) parts.push(`${formatNumber(full)} left unassigned: ${res.skipped.find((x) => x.reason !== "Already has an owner")!.reason.toLowerCase()}`);
+                toast(parts.join(" · "), res.assigned.length || !res.skipped.length ? "success" : "error");
+                clearSelection();
+              } catch (e) {
+                toast(errorMessage(e), "error");
+              }
+            }}
             onExport={() => exportLeads(true)}
             onDelete={() => bulk("Deleted", (ids) => repo.deleteLeads(ids))}
             onClear={clearSelection}

@@ -38,7 +38,7 @@ export const ROLE_LABELS: Record<User["role"], string> = {
   REP: "Counsellor",
 };
 
-export type Action = "lead.create" | "lead.edit" | "lead.assign" | "lead.delete" | "lead.import" | "lead.export" | "view.share";
+export type Action = "lead.create" | "lead.edit" | "lead.assign" | "lead.delete" | "lead.import" | "lead.export" | "view.share" | "settings.manage";
 
 /** What each role may do. Data scope still applies on top (see ScopedRepository). */
 const ALLOWED: Record<Action, User["role"][]> = {
@@ -49,6 +49,7 @@ const ALLOWED: Record<Action, User["role"][]> = {
   "lead.import": ["ADMIN", "MANAGER"],
   "lead.export": ["ADMIN", "MANAGER", "REP"],
   "view.share": ["ADMIN", "MANAGER"],
+  "settings.manage": ["ADMIN"],
 };
 
 export function can(viewer: User, action: Action): boolean {

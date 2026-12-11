@@ -290,6 +290,87 @@ export const FieldChange = z.object({
 });
 export type FieldChange = z.infer<typeof FieldChange>;
 
+/** Lead fields a routing rule can match on. */
+export const ROUTING_FIELDS = ["programLevel", "qualification", "source"] as const;
+export const RoutingRule = z.object({
+  id: z.string(),
+  field: z.enum(ROUTING_FIELDS),
+  value: z.string().min(1),
+  teamId: z.string(),
+});
+export type RoutingRule = z.infer<typeof RoutingRule>;
+
+export const AssignmentSettings = z.object({
+  /** Give new leads without an owner to a counsellor automatically. */
+  enabled: z.boolean(),
+  /** ROUND_ROBIN: take turns. LEAST_LOADED: whoever has the fewest open leads. */
+  method: z.enum(["ROUND_ROBIN", "LEAST_LOADED"]),
+  /** First matching rule picks the team; otherwise the default team. */
+  rules: z.array(RoutingRule),
+  defaultTeamId: z.string(),
+  /** Counsellors left out of automatic assignment (on leave, training…). */
+  pausedUserIds: z.array(z.string()),
+  /** Last counsellor given a lead in each team, for round robin. */
+  lastAssigned: z.record(z.string(), z.string()),
+});
+export type AssignmentSettings = z.infer<typeof AssignmentSettings>;
+
+const points = z.number().int().min(0, "Use 0 or more").max(100, "Use 100 or less");
+export const ScoringSettings = z.object({
+  quality: z.object({
+    email: points,
+    phone: points,
+    program: points,
+    qualification: z.record(Qualification, points),
+    source: z.record(LeadSource, points),
+  }),
+  engagement: z.object({
+    activity: z.record(ActivityType, points),
+    /** Activities older than this many days don't count. */
+    windowDays: z.number().int().min(1, "Use 1 to 365 days").max(365, "Use 1 to 365 days"),
+  }),
+});
+export type ScoringSettings = z.infer<typeof ScoringSettings>;
+
+export const DEFAULT_SCORING: ScoringSettings = {
+  quality: {
+    email: 20,
+    phone: 25,
+    program: 15,
+    qualification: { "Class 12": 10, Diploma: 10, Graduate: 10, Postgraduate: 10, "Working Professional": 0 },
+    source: {
+      Website: 20,
+      "Google Ads": 15,
+      Facebook: 10,
+      Instagram: 10,
+      "Education Portal": 15,
+      "Education Fair": 25,
+      Referral: 30,
+      "Walk-in": 30,
+      "School Partnership": 25,
+    },
+  },
+  engagement: { activity: { MEETING: 25, CALL: 15, EMAIL: 8, NOTE: 3, STAGE_CHANGE: 5, SYSTEM: 0 }, windowDays: 30 },
+};
+
+export const DEFAULT_ASSIGNMENT: AssignmentSettings = {
+  enabled: true,
+  method: "ROUND_ROBIN",
+  rules: [
+    { id: "rule_pg_level", field: "programLevel", value: "PG", teamId: "team_pg" },
+    { id: "rule_graduate", field: "qualification", value: "Graduate", teamId: "team_pg" },
+    { id: "rule_postgraduate", field: "qualification", value: "Postgraduate", teamId: "team_pg" },
+    { id: "rule_working", field: "qualification", value: "Working Professional", teamId: "team_pg" },
+  ],
+  defaultTeamId: "team_ug",
+  pausedUserIds: [],
+  lastAssigned: {},
+};
+
+export const Settings = z.object({ assignment: AssignmentSettings, scoring: ScoringSettings });
+export type Settings = z.infer<typeof Settings>;
+export const DEFAULT_SETTINGS: Settings = { assignment: DEFAULT_ASSIGNMENT, scoring: DEFAULT_SCORING };
+
 export const Dataset = z.object({
   users: z.array(User),
   teams: z.array(Team),
@@ -302,5 +383,7 @@ export const Dataset = z.object({
   opportunities: z.array(Opportunity),
   savedViews: z.array(SavedView),
   fieldChanges: z.array(FieldChange),
+  /** Added after data version 4; older saved data gets the defaults. */
+  settings: Settings.default(() => structuredClone(DEFAULT_SETTINGS)),
 });
 export type Dataset = z.infer<typeof Dataset>;

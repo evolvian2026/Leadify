@@ -2,6 +2,7 @@ import { Faker, base, en, en_IN } from "@faker-js/faker";
 import { engagementScore, qualityScore } from "./scoring";
 import {
   CALL_OUTCOMES,
+  DEFAULT_SETTINGS,
   LEAD_SOURCES,
   LOST_REASONS,
   QUALIFICATIONS,
@@ -293,5 +294,6 @@ export function generateDataset(opts: SeedOptions = {}): Dataset {
     opportunities,
     savedViews: [],
     fieldChanges: [],
+    settings: structuredClone(DEFAULT_SETTINGS),
   };
 }

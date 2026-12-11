@@ -238,10 +238,10 @@ export function ImportDialog({ open, onClose, refs }: { open: boolean; onClose: 
             <p className="text-sm text-amber-700 dark:text-amber-300">Map a name column and an email or phone column to continue.</p>
           )}
           {owners.length > 0 && (
-            <Field label="Assign imported leads to" hint="Used when a row has no owner email.">
+            <Field label="Assign imported leads to" hint="Used when a row has no owner email. If automatic assignment is switched off, these leads stay unassigned.">
               {(p) => (
                 <Select {...p} value={defaultOwner} onChange={(e) => setDefaultOwner(e.target.value)} className="sm:max-w-xs">
-                  <option value="">Leave unassigned</option>
+                  <option value="">Use automatic assignment</option>
                   {owners.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}

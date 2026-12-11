@@ -1,18 +1,50 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { NoAccess, PageHeader } from "@/components/page";
 import { useSignedIn } from "@/components/session-provider";
-import { ComingSoon, NoAccess, PageHeader } from "@/components/page";
-import { Avatar } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { AssignmentSettings } from "@/components/settings/assignment-settings";
+import { ScoringSettings } from "@/components/settings/scoring-settings";
+import { UsersSettings } from "@/components/settings/users-settings";
 import { Card } from "@/components/ui/card";
-import { canManageSettings, ROLE_LABELS } from "@/lib/auth/permissions";
+import { Tabs } from "@/components/ui/tabs";
+import { openLeadCounts } from "@/lib/assignment";
+import { can } from "@/lib/auth/permissions";
 import { useAsync } from "@/lib/hooks";
 
-export default function SettingsPage() {
-  const { user, users, repo } = useSignedIn();
-  const teams = useAsync(() => repo.listTeams(), [repo]);
+type Tab = "users" | "assignment" | "scoring";
+const TABS: Tab[] = ["users", "assignment", "scoring"];
 
-  if (!canManageSettings(user)) {
+function SettingsView() {
+  const { user, repo, version } = useSignedIn();
+  const requested = useSearchParams().get("tab") as Tab | null;
+  const [tab, setTab] = useState<Tab>("users");
+  useEffect(() => {
+    if (requested && TABS.includes(requested)) setTab(requested);
+  }, [requested]);
+
+  const data = useAsync(async () => {
+    const [teams, settings, stages, leads] = await Promise.all([
+      repo.listTeams(),
+      repo.getSettings(),
+      repo.listStages(),
+      repo.listLeads({ pageSize: Number.MAX_SAFE_INTEGER }),
+    ]);
+    const open = new Set(stages.filter((s) => s.type === "OPEN").map((s) => s.id));
+    return {
+      teams,
+      settings,
+      leads: leads.rows,
+      openCounts: openLeadCounts(leads.rows, open),
+      unassigned: leads.rows.filter((l) => !l.ownerId && open.has(l.stageId)).map((l) => l.id),
+      // Remount editors when saved settings change, so drafts start from the latest values.
+      key: JSON.stringify(settings),
+    };
+  }, [repo, version]);
+
+  if (!can(user, "settings.manage")) {
     return (
       <>
         <PageHeader title="Settings" />
@@ -20,44 +52,48 @@ export default function SettingsPage() {
       </>
     );
   }
-  const teamName = Object.fromEntries((teams ?? []).map((t) => [t.id, t.name]));
 
   return (
     <>
-      <PageHeader title="Settings" description="Users and teams" />
-      <Card className="mb-4 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-zinc-500">
-            <tr className="border-b border-zinc-100 dark:border-zinc-800">
-              <th className="px-4 py-2 font-medium">User</th>
-              <th className="px-4 py-2 font-medium">Role</th>
-              <th className="px-4 py-2 font-medium">Team</th>
-              <th className="px-4 py-2 font-medium">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-2">
-                  <span className="flex items-center gap-3">
-                    <Avatar name={u.name} />
-                    <span>
-                      <span className="block font-medium">{u.name}</span>
-                      <span className="block text-xs text-zinc-500">{u.email}</span>
-                    </span>
-                  </span>
-                </td>
-                <td className="px-4 py-2">{ROLE_LABELS[u.role]}</td>
-                <td className="px-4 py-2">{u.teamId ? teamName[u.teamId] : "All teams"}</td>
-                <td className="px-4 py-2">{u.active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-      <ComingSoon milestone="M9">
-        Editing users and teams, lead and application stages, programmes, lead sources, custom fields, and assignment and scoring rules.
-      </ComingSoon>
+      <PageHeader title="Settings" description="Users, lead assignment and scoring" />
+      {!data ? (
+        <Card className="h-96 animate-pulse" />
+      ) : (
+        <Tabs
+          label="Settings sections"
+          value={tab}
+          onChange={(t) => {
+            setTab(t);
+            window.history.replaceState(null, "", `?tab=${t}`);
+          }}
+          tabs={[
+            { id: "users", label: "Users and limits" },
+            { id: "assignment", label: "Lead assignment" },
+            { id: "scoring", label: "Lead scoring" },
+          ]}
+        >
+          {tab === "users" && <UsersSettings teams={data.teams} settings={data.settings} openCounts={data.openCounts} />}
+          {tab === "assignment" && (
+            <AssignmentSettings
+              key={data.key}
+              teams={data.teams}
+              assignment={data.settings.assignment}
+              openCounts={data.openCounts}
+              unassigned={data.unassigned}
+            />
+          )}
+          {tab === "scoring" && <ScoringSettings key={JSON.stringify(data.settings.scoring)} scoring={data.settings.scoring} leads={data.leads} />}
+        </Tabs>
+      )}
+      <p className="mt-6 text-xs text-zinc-500">Editing users, teams, stages, programmes and custom fields arrives in M9.</p>
     </>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense>
+      <SettingsView />
+    </Suspense>
   );
 }

@@ -3,7 +3,7 @@ import { MemoryRepository } from "./memory-repository";
 import type { Repository } from "./repository";
 import { DATA_VERSION, IndexedDbStore, MemoryStore, readStored, type DatasetStore } from "./store";
 
-export type { Repository, LeadQuery, Page, DuplicateMatch, BulkLeadPatch, SavedViewInput } from "./repository";
+export type { Repository, LeadQuery, Page, DuplicateMatch, BulkLeadPatch, SavedViewInput, AssignResult } from "./repository";
 export { PermissionError, NotFoundError } from "./repository";
 export { ScopedRepository } from "./scoped-repository";
 
@@ -39,6 +39,8 @@ export async function openRepository(store: DatasetStore): Promise<MemoryReposit
   const fresh = !data;
   data ??= generateDataset({ now: sampleNow() });
   const repo = new MemoryRepository(data);
+  // Engagement fades with time, so bring scores up to date for today.
+  if (!fresh) repo.recalculateScores();
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let saving: Promise<void> = Promise.resolve();

@@ -28,8 +28,11 @@ describe("lead writes", () => {
     expect(lead.qualityScore).toBeGreaterThan(0);
     expect(lead.stageId).toBe("stg_new");
     const acts = await inner.listActivities(lead.id);
-    expect(acts[0].notes).toMatch(/Lead created/);
-    expect(acts[0].createdById).toBe(admin.id);
+    const created = acts.find((a) => /Lead created/.test(a.notes));
+    expect(created?.createdById).toBe(admin.id);
+    // With automatic assignment on, an unowned lead is given to a counsellor straight away.
+    expect(lead.ownerId).not.toBeNull();
+    expect(acts.some((a) => /Assigned to .* automatically/.test(a.notes))).toBe(true);
   });
 
   it("rejects a lead without email or phone", async () => {

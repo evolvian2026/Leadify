@@ -1,7 +1,8 @@
 import { can, inScope, ownerScope, type Action, type OwnerScope } from "../auth/permissions";
-import type { ActivityInputRaw, LeadInputRaw, OpportunityInputRaw, OpportunityPatch, Task, TaskInputRaw, TaskPatch, User } from "../types";
+import type { ActivityInputRaw, Lead, LeadInputRaw, OpportunityInputRaw, OpportunityPatch, ScoringSettings, Task, TaskInputRaw, TaskPatch, User } from "../types";
 import {
   PermissionError,
+  type AssignmentSettingsPatch,
   type BulkLeadPatch,
   type DuplicateMatch,
   type LeadQuery,
@@ -143,7 +144,16 @@ export class ScopedRepository implements Repository {
   async createLead(input: LeadInputRaw) {
     this.require("lead.create", "You can't create leads");
     const ownerId = await this.resolveOwner(input.ownerId, null);
-    return this.inner.createLead({ ...input, ownerId }, this.actor);
+    const lead = await this.inner.createLead({ ...input, ownerId }, this.actor);
+    if (!lead.ownerId) await this.assignNew([lead]);
+    return lead;
+  }
+
+  /** New unowned leads go through automatic assignment when it's on. Managers keep them in their team. */
+  private async assignNew(leads: Lead[]) {
+    const unowned = leads.filter((l) => !l.ownerId).map((l) => l.id);
+    if (!unowned.length || !(await this.inner.getSettings()).assignment.enabled) return;
+    await this.inner.autoAssign(unowned, this.viewer.role === "MANAGER" && this.viewer.teamId ? { teamId: this.viewer.teamId } : {}, this.actor);
   }
 
   async updateLead(id: string, patch: Partial<LeadInputRaw>) {
@@ -179,7 +189,9 @@ export class ScopedRepository implements Repository {
     this.require("lead.import", "Only managers and admins can import leads");
     const scoped = [];
     for (const i of inputs) scoped.push({ ...i, ownerId: await this.resolveOwner(i.ownerId, null) });
-    return this.inner.importLeads(scoped, this.actor);
+    const created = await this.inner.importLeads(scoped, this.actor);
+    await this.assignNew(created);
+    return created;
   }
 
   // --- Activities, tasks, history ----------------------------------------------------
@@ -268,6 +280,35 @@ export class ScopedRepository implements Repository {
 
   async listFieldChanges(leadId: string) {
     return (await this.getLead(leadId)) ? this.inner.listFieldChanges(leadId) : [];
+  }
+
+  // --- Assignment and scoring ---------------------------------------------------
+
+  getSettings() {
+    return this.inner.getSettings();
+  }
+
+  async updateAssignmentSettings(patch: AssignmentSettingsPatch) {
+    this.require("settings.manage", "Only admins can change assignment settings");
+    return this.inner.updateAssignmentSettings(patch, this.actor);
+  }
+
+  async updateScoringSettings(scoring: ScoringSettings) {
+    this.require("settings.manage", "Only admins can change scoring");
+    return this.inner.updateScoringSettings(scoring, this.actor);
+  }
+
+  async setUserCapacity(userId: string, maxOpenLeads: number) {
+    this.require("settings.manage", "Only admins can change lead limits");
+    return this.inner.setUserCapacity(userId, maxOpenLeads, this.actor);
+  }
+
+  /** Managers can auto-assign unowned leads they can see, only within their own team. */
+  async autoAssign(leadIds: string[], opts: { teamId?: string } = {}) {
+    this.require("lead.assign", "Only managers and admins can assign leads");
+    await this.requireLeads(leadIds);
+    const teamId = this.viewer.role === "MANAGER" ? (this.viewer.teamId ?? undefined) : opts.teamId;
+    return this.inner.autoAssign(leadIds, teamId ? { teamId } : {}, this.actor);
   }
 
   // --- Saved views -------------------------------------------------------------
