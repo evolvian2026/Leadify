@@ -35,6 +35,10 @@ describe("generateDataset", () => {
     for (const o of data.opportunities) expect(leadIds.has(o.leadId)).toBe(true);
   });
 
+  it("gives every lead an email or a phone", () => {
+    expect(data.leads.filter((l) => !l.email && !l.phone)).toEqual([]);
+  });
+
   it("never dates activity after 'now'", () => {
     for (const a of data.activities) expect(new Date(a.createdAt).getTime()).toBeLessThanOrEqual(DEFAULT_NOW.getTime());
   });

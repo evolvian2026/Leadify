@@ -1,5 +1,18 @@
-import { qualityScore } from "../scoring";
-import { LeadInput, type Activity, type Dataset, type Lead, type LeadInputRaw, type SavedView } from "../types";
+import { engagementScore, qualityScore } from "../scoring";
+import {
+  ActivityInput,
+  LeadInput,
+  TaskInput,
+  type Activity,
+  type ActivityInputRaw,
+  type Dataset,
+  type FieldChange,
+  type Lead,
+  type LeadInputRaw,
+  type SavedView,
+  type Task,
+  type TaskInputRaw,
+} from "../types";
 import {
   NotFoundError,
   type Actor,
@@ -25,6 +38,22 @@ function compare(a: unknown, b: unknown): number {
 export function normalizePhone(phone: string | null | undefined): string {
   return (phone ?? "").replace(/\D/g, "").slice(-10);
 }
+
+/** Lead fields whose changes appear in the History tab. */
+export const TRACKED_FIELDS = [
+  "firstName",
+  "lastName",
+  "email",
+  "phone",
+  "city",
+  "state",
+  "qualification",
+  "programId",
+  "intake",
+  "source",
+  "stageId",
+  "ownerId",
+] as const satisfies readonly (keyof Lead)[];
 
 function requireActor(actor: Actor | undefined): Actor {
   if (!actor) throw new Error("An actor is required for changes");
@@ -141,19 +170,7 @@ export class MemoryRepository implements Repository {
   }
 
   async counts() {
-    const d = this.data;
-    return {
-      users: d.users.length,
-      teams: d.teams.length,
-      stages: d.stages.length,
-      programs: d.programs.length,
-      leads: d.leads.length,
-      activities: d.activities.length,
-      tasks: d.tasks.length,
-      opportunityStages: d.opportunityStages.length,
-      opportunities: d.opportunities.length,
-      savedViews: d.savedViews.length,
-    };
+    return Object.fromEntries(Object.entries(this.data).map(([k, v]) => [k, (v as unknown[]).length])) as Record<keyof Dataset, number>;
   }
 
   async findDuplicates(input: { email?: string | null; phone?: string | null }, excludeId?: string): Promise<DuplicateMatch[]> {
@@ -207,8 +224,20 @@ export class MemoryRepository implements Repository {
     return id ? (this.data.users.find((u) => u.id === id)?.name ?? id) : "nobody";
   }
 
-  /** Records stage and owner changes on the lead's timeline. */
+  /** Records stage and owner changes on the lead's timeline, and every field change in its history. */
   private logChanges(before: Lead, after: Lead, actor: Actor | undefined, at: string) {
+    for (const field of TRACKED_FIELDS) {
+      if (before[field] === after[field]) continue;
+      this.data.fieldChanges.push({
+        id: newId("chg"),
+        leadId: after.id,
+        field,
+        from: before[field] ?? null,
+        to: after[field] ?? null,
+        changedById: requireActor(actor).userId,
+        changedAt: at,
+      });
+    }
     if (before.stageId !== after.stageId) {
       this.log(after.id, "STAGE_CHANGE", `Stage changed from ${this.stageName(before.stageId)} to ${this.stageName(after.stageId)}`, actor, at);
     }
@@ -288,6 +317,7 @@ export class MemoryRepository implements Repository {
     d.activities = d.activities.filter((a) => !gone.has(a.leadId));
     d.tasks = d.tasks.filter((t) => !gone.has(t.leadId));
     d.opportunities = d.opportunities.filter((o) => !gone.has(o.leadId));
+    d.fieldChanges = d.fieldChanges.filter((c) => !gone.has(c.leadId));
     for (const id of gone) this.leadIndex.delete(id);
     this.changed();
     return gone.size;
@@ -305,6 +335,78 @@ export class MemoryRepository implements Repository {
     }
     if (created.length) this.changed();
     return created;
+  }
+
+  // --- Activities, tasks, history ----------------------------------------------------
+
+  async logActivity(leadId: string, raw: ActivityInputRaw, actor?: Actor) {
+    const lead = this.leadIndex.get(leadId);
+    if (!lead) throw new NotFoundError("Lead not found");
+    const input = ActivityInput.parse(raw);
+    const nowIso = new Date().toISOString();
+    const at = input.at ? new Date(input.at).toISOString() : nowIso;
+    if (new Date(at).getTime() > Date.now() + 5 * 60_000) throw new RangeError("An activity can't be in the future");
+    const activity: Activity = {
+      id: newId("act"),
+      leadId,
+      opportunityId: null,
+      type: input.type,
+      notes: input.notes,
+      outcome: input.type === "CALL" ? input.outcome : null,
+      createdById: requireActor(actor).userId,
+      createdAt: at,
+    };
+    this.data.activities.push(activity);
+    if (!lead.lastActivityAt || at > lead.lastActivityAt) lead.lastActivityAt = at;
+    lead.updatedAt = nowIso;
+    lead.engagementScore = engagementScore(
+      this.data.activities.filter((a) => a.leadId === leadId),
+      new Date(),
+    );
+    this.changed();
+    return activity;
+  }
+
+  async createTask(raw: TaskInputRaw, actor?: Actor) {
+    const input = TaskInput.parse(raw);
+    if (!this.leadIndex.has(input.leadId)) throw new NotFoundError("Lead not found");
+    const assigneeId = input.assigneeId ?? requireActor(actor).userId;
+    const assignee = this.data.users.find((u) => u.id === assigneeId);
+    if (!assignee) throw new NotFoundError(`Unknown user ${assigneeId}`);
+    if (!assignee.active) throw new NotFoundError(`${assignee.name} is inactive and can't be given tasks`);
+    const task: Task = {
+      id: newId("task"),
+      leadId: input.leadId,
+      title: input.title,
+      type: input.type,
+      dueAt: new Date(input.dueAt).toISOString(),
+      priority: input.priority,
+      assigneeId,
+      status: "OPEN",
+      completedAt: null,
+    };
+    this.data.tasks.push(task);
+    this.changed();
+    return task;
+  }
+
+  async setTaskStatus(id: string, status: Task["status"]) {
+    const task = this.data.tasks.find((t) => t.id === id);
+    if (!task) throw new NotFoundError("Task not found");
+    if (task.status !== status) {
+      task.status = status;
+      task.completedAt = status === "DONE" ? new Date().toISOString() : null;
+      this.changed();
+    }
+    return task;
+  }
+
+  async listFieldChanges(leadId: string): Promise<FieldChange[]> {
+    return this.data.fieldChanges.filter((c) => c.leadId === leadId).sort((a, b) => b.changedAt.localeCompare(a.changedAt));
+  }
+
+  async getTask(id: string) {
+    return this.data.tasks.find((t) => t.id === id) ?? null;
   }
 
   // --- Saved views -------------------------------------------------------------

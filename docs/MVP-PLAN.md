@@ -93,7 +93,7 @@ Data shared between users only exists after the AWS move.
 | M0 | **Project setup:** Next.js static export, data types, sample data generator, `Repository` interface, tests, CI and GitHub Pages workflows | **Done.** Build exports a static site; 9 tests pass |
 | M1 | **App shell and demo login** with role rules in the data layer | **Done.** Each role signs in and sees its own data; a counsellor can't open another counsellor's lead |
 | M2 | **Lead grid, create/edit, saved views, bulk actions, CSV import/export, browser persistence (IndexedDB), reset demo data** | **Done.** Filters and sorting respond instantly on 2k leads; edits and saved views survive a reload |
-| M3 | **Lead details page**, activities, timeline, field history | Logging a call shows in the timeline and history |
+| M3 | **Lead details page**: quick actions, activity timeline, tasks on the lead, applications list, field history | **Done.** Logging a call shows in the timeline and updates engagement; edits show in History |
 | M4 | **Tasks**, list and calendar, reminders | An overdue task shows a badge and a notification |
 | M5 | **Applications pipeline**, Kanban and list | Dragging an application updates its stage and probability; Lost requires a reason |
 | M6 | **Workspace** | A counsellor can work the whole day from this one screen |

@@ -216,6 +216,47 @@ export const SavedView = z.object({
 });
 export type SavedView = z.infer<typeof SavedView>;
 
+/** Activity types a user can log by hand (the others are recorded by the system). */
+export const LOGGABLE_ACTIVITY_TYPES = ["CALL", "EMAIL", "MEETING", "NOTE"] as const;
+export const CALL_OUTCOMES = ["Connected", "No answer", "Busy", "Call back later", "Wrong number"] as const;
+
+export const ActivityInput = z
+  .object({
+    type: z.enum(LOGGABLE_ACTIVITY_TYPES),
+    notes: z.string().trim().max(2000).default(""),
+    outcome: z.enum(CALL_OUTCOMES).nullable().default(null),
+    /** When it happened; defaults to now. Can't be in the future. */
+    at: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine((a) => a.type === "CALL" || a.notes.length > 0, { message: "Add some notes", path: ["notes"] })
+  .refine((a) => a.type !== "CALL" || a.outcome !== null, { message: "Choose how the call went", path: ["outcome"] });
+export type ActivityInput = z.infer<typeof ActivityInput>;
+export type ActivityInputRaw = z.input<typeof ActivityInput>;
+
+export const TaskInput = z.object({
+  leadId: z.string(),
+  title: z.string().trim().min(1, "Add a title").max(120),
+  type: TaskType,
+  dueAt: z.string().datetime({ offset: true, message: "Choose a due date" }),
+  priority: Priority.default("MEDIUM"),
+  /** Defaults to the person creating it. */
+  assigneeId: z.string().optional(),
+});
+export type TaskInput = z.infer<typeof TaskInput>;
+export type TaskInputRaw = z.input<typeof TaskInput>;
+
+/** One field's change on a lead, for the History tab. Values are stored raw (ids, not names). */
+export const FieldChange = z.object({
+  id: z.string(),
+  leadId: z.string(),
+  field: z.string(),
+  from: z.union([z.string(), z.number(), z.null()]),
+  to: z.union([z.string(), z.number(), z.null()]),
+  changedById: z.string(),
+  changedAt: z.string(),
+});
+export type FieldChange = z.infer<typeof FieldChange>;
+
 export const Dataset = z.object({
   users: z.array(User),
   teams: z.array(Team),
@@ -227,5 +268,6 @@ export const Dataset = z.object({
   opportunityStages: z.array(OpportunityStage),
   opportunities: z.array(Opportunity),
   savedViews: z.array(SavedView),
+  fieldChanges: z.array(FieldChange),
 });
 export type Dataset = z.infer<typeof Dataset>;

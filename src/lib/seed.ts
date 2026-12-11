@@ -1,6 +1,7 @@
 import { Faker, base, en, en_IN } from "@faker-js/faker";
 import { engagementScore, qualityScore } from "./scoring";
 import {
+  CALL_OUTCOMES,
   LEAD_SOURCES,
   QUALIFICATIONS,
   type Activity,
@@ -63,9 +64,21 @@ export const PROGRAMS: Program[] = [
 
 const INTAKES = ["Jan 2027", "Jul 2027", "Jan 2028"];
 
+const NOTES = [
+  "Student wants to compare fees with two other colleges before deciding.",
+  "Parents will join the next counselling session.",
+  "Interested in the scholarship test; shared the dates.",
+  "Asked about hostel availability and fees.",
+  "Waiting for Class 12 board results.",
+  "Prefers a weekend call after 5 pm.",
+  "Needs an education loan; shared the partner bank details.",
+  "Keen on placements; sent last year's placement report.",
+  "Considering the online option because of a job.",
+  "Asked whether lateral entry is possible.",
+];
+
 const LOST_REASONS = ["Chose another institute", "Fee too high", "Not eligible", "Deferred to next year", "No response"];
 
-const CALL_OUTCOMES = ["Connected", "No answer", "Busy", "Call back later", "Wrong number"];
 
 /** Builds a reproducible education-CRM sample dataset. */
 export function generateDataset(opts: SeedOptions = {}): Dataset {
@@ -141,12 +154,14 @@ export function generateDataset(opts: SeedOptions = {}): Dataset {
     const first = f.person.firstName();
     const last = f.person.lastName();
 
+    const email = f.datatype.boolean(0.92) ? f.internet.email({ firstName: first, lastName: last }).toLowerCase() : null;
     const lead: Lead = {
       id: leadId,
       firstName: first,
       lastName: last,
-      email: f.datatype.boolean(0.92) ? f.internet.email({ firstName: first, lastName: last }).toLowerCase() : null,
-      phone: f.datatype.boolean(0.95) ? `+91 ${f.helpers.fromRegExp(/[6-9][0-9]{4} [0-9]{5}/)}` : null,
+      email,
+      // Every lead has an email or a phone, as the app requires.
+      phone: !email || f.datatype.boolean(0.95) ? `+91 ${f.helpers.fromRegExp(/[6-9][0-9]{4} [0-9]{5}/)}` : null,
       city: f.location.city(),
       state: f.location.state(),
       qualification,
@@ -191,7 +206,7 @@ export function generateDataset(opts: SeedOptions = {}): Dataset {
                   ? f.helpers.arrayElement(["Sent brochure", "Sent application link", "Sent fee schedule"])
                   : type === "STAGE_CHANGE"
                     ? "Stage updated"
-                    : f.lorem.sentence(),
+                    : f.helpers.arrayElement(NOTES),
           outcome: type === "CALL" ? f.helpers.arrayElement(CALL_OUTCOMES) : null,
           createdById: owner.id,
           createdAt: iso(t),
@@ -274,5 +289,6 @@ export function generateDataset(opts: SeedOptions = {}): Dataset {
     opportunityStages: OPPORTUNITY_STAGES,
     opportunities,
     savedViews: [],
+    fieldChanges: [],
   };
 }

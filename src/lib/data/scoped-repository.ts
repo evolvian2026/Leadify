@@ -1,5 +1,5 @@
 import { can, inScope, ownerScope, type Action, type OwnerScope } from "../auth/permissions";
-import type { LeadInputRaw, Task, User } from "../types";
+import type { ActivityInputRaw, LeadInputRaw, Task, TaskInputRaw, User } from "../types";
 import {
   PermissionError,
   type BulkLeadPatch,
@@ -163,6 +163,42 @@ export class ScopedRepository implements Repository {
     const scoped = [];
     for (const i of inputs) scoped.push({ ...i, ownerId: await this.resolveOwner(i.ownerId, null) });
     return this.inner.importLeads(scoped, this.actor);
+  }
+
+  // --- Activities, tasks, history ----------------------------------------------------
+
+  async logActivity(leadId: string, input: ActivityInputRaw) {
+    this.require("lead.edit", "You can't log activities");
+    await this.requireLeads([leadId]);
+    return this.inner.logActivity(leadId, input, this.actor);
+  }
+
+  async getTask(id: string) {
+    const task = await this.inner.getTask(id);
+    if (!task) return null;
+    const scope = await this.scope();
+    return inScope(scope, task.assigneeId) && (await this.getLead(task.leadId)) ? task : null;
+  }
+
+  /** Counsellors' tasks are always their own; managers may give tasks to their team. */
+  async createTask(input: TaskInputRaw) {
+    this.require("lead.edit", "You can't create tasks");
+    await this.requireLeads([input.leadId]);
+    let assigneeId = this.viewer.id;
+    if (can(this.viewer, "lead.assign") && input.assigneeId) {
+      if (!inScope(await this.scope(), input.assigneeId)) throw new PermissionError("You can only give tasks to your team");
+      assigneeId = input.assigneeId;
+    }
+    return this.inner.createTask({ ...input, assigneeId }, this.actor);
+  }
+
+  async setTaskStatus(id: string, status: Task["status"]) {
+    if (!(await this.getTask(id))) throw new PermissionError("You can only update tasks you can see");
+    return this.inner.setTaskStatus(id, status, this.actor);
+  }
+
+  async listFieldChanges(leadId: string) {
+    return (await this.getLead(leadId)) ? this.inner.listFieldChanges(leadId) : [];
   }
 
   // --- Saved views -------------------------------------------------------------

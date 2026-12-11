@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { loadRepository, ScopedRepository, type Repository } from "@/lib/data";
 import type { Team, User } from "@/lib/types";
 
@@ -40,11 +40,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     loadRepository().then(async (repo) => {
       const [u, t] = await Promise.all([repo.listUsers(), repo.listTeams()]);
       if (cancelled) return;
-      setBase(repo);
-      setUsers(u);
-      setTeams(t);
       const saved = localStorage.getItem(KEY);
-      setUserId(u.some((x) => x.id === saved && x.active) ? saved : null);
+      // Low priority, so it can't interrupt React attaching to the pre-rendered page.
+      startTransition(() => {
+        setBase(repo);
+        setUsers(u);
+        setTeams(t);
+        setUserId(u.some((x) => x.id === saved && x.active) ? saved : null);
+      });
     });
     return () => {
       cancelled = true;

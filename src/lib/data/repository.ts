@@ -1,6 +1,8 @@
 import type {
   Activity,
+  ActivityInputRaw,
   Dataset,
+  FieldChange,
   Lead,
   LeadFilters,
   LeadInputRaw,
@@ -10,6 +12,7 @@ import type {
   SavedView,
   Stage,
   Task,
+  TaskInputRaw,
   Team,
   User,
 } from "../types";
@@ -103,6 +106,15 @@ export interface Repository {
   deleteLeads(ids: string[], actor?: Actor): Promise<number>;
   /** Creates many leads in one change (CSV import). Inputs must already be valid. */
   importLeads(inputs: LeadInputRaw[], actor?: Actor): Promise<Lead[]>;
+
+  // Activities, tasks and history on a lead
+  /** Logs a call, email, meeting or note; updates the lead's engagement score and last activity. */
+  logActivity(leadId: string, input: ActivityInputRaw, actor?: Actor): Promise<Activity>;
+  getTask(id: string): Promise<Task | null>;
+  createTask(input: TaskInputRaw, actor?: Actor): Promise<Task>;
+  setTaskStatus(id: string, status: Task["status"], actor?: Actor): Promise<Task>;
+  /** Field changes on a lead, newest first. */
+  listFieldChanges(leadId: string): Promise<FieldChange[]>;
 
   // Saved views
   listSavedViews(): Promise<SavedView[]>;
